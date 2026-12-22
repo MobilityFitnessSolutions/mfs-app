@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function isAdmin() { return signedIn() && email() == '5ecudollars@gmail.com'; }
+    function isTrainer() { return signedIn() && exists(/databases/$(database)/documents/staff/$(email())); }
+    function myTid() { return get(/databases/$(database)/documents/staff/$(email())).data.trainerId; }
+
+    match /staff/{e} {
+      allow read: if isAdmin() || (signedIn() && e == email());
+      allow write: if isAdmin();
+    }
+    match /settings/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    match /trainers/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    match /clients/{d}   { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    match /packages/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    match /appts/{d} {
+      allow read: if isAdmin() || isTrainer();
+      allow create: if isAdmin() || (isTrainer() && request.resource.data.trainerId == myTid());
+      allow update: if isAdmin() || (isTrainer()
+        && resource.data.trainerId == myTid()
+        && request.resource.data.trainerId == myTid()
+        && request.resource.data.clientId == resource.data.clientId);
+      allow delete: if isAdmin();
+    }
+    match /audit/{d} {
+      allow read: if isAdmin();
+      allow create: if (isAdmin() || isTrainer()) && request.resource.data.by == request.auth.uid;
+    }
+  }
+}

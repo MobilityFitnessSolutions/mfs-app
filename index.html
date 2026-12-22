@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MFS Session Manager</title>
+<meta name="theme-color" content="#1f4e9a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MFS">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f8f7,#0c151e);--card:light-dark(#ffffff,#14202b);--ink:light-dark(#12202d,#e7edf1);--mut:light-dark(#5a6b78,#93a4b2);--line:light-dark(#e1e8eb,#22313e);--blue:light-dark(#1f4e9a,#6b9be6);--band:light-dark(#1f4e9a,#132f5c);--sea:light-dark(#23928c,#4cc7bf);--seaBg:light-dark(#e3f4f2,#12302e);--amber:light-dark(#b07800,#f2b84b);--amberBg:light-dark(#fff3d6,#33280f);--red:light-dark(#c23a3a,#f07474);--redBg:light-dark(#fde6e6,#371717);--soft:light-dark(#eef3f6,#1a2834)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0!important;padding:3px 0!important;padding-inline-start:8em!important;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,4vw,env(safe-area-inset-right,0px)) 0 max(16px,4vw,env(safe-area-inset-left,0px))}
+.top{display:flex;align-items:center;gap:12px;max-width:1180px;margin:0 auto;padding-bottom:12px}
+.mark{width:34px;height:34px;flex:none}
+.brand{flex:1}
+.brand b{display:block;font:600 18px/1.1 Outfit,sans-serif}
+.brand span{font-size:13px;opacity:.8}
+.out{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;min-height:34px}
+.who{font-size:13px;background:rgba(255,255,255,.14);border-radius:999px;padding:6px 12px;white-space:nowrap}
+nav{display:flex;gap:4px;max-width:1180px;margin:0 auto;overflow-x:auto;scrollbar-width:none}
+nav button{flex:none;background:none;border:0;color:#fff;opacity:.75;padding:12px 14px;min-height:44px;border-bottom:3px solid transparent;cursor:pointer;font-weight:500}
+nav button[aria-current=page]{opacity:1;border-color:#7fe0d8}
+.preview{background:var(--amberBg);color:var(--ink);padding:10px max(16px,4vw);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:15px}
+</style>
+<header>
+ <div class="top">
+  <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#fff" fill-opacity=".12"/><path d="M8 28 L14 12 L20 24 L26 12 L32 28" fill="none" stroke="#7fe0d8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="31" r="2.2" fill="#fff"/></svg>
+  <div class="brand"><b>Mobility Fitness Solutions</b><span id="sub">Session manager</span></div>
+  <div class="who" id="who">Connecting…</div>
+  <button class="out" id="outBtn" data-act="signout" hidden>Sign out</button>
+ </div>
+ <nav id="nav" aria-label="Sections"></nav>
+</header>
+<div id="previewBar"></div>
+
+<style>
+main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(safe-area-inset-bottom,0px))}
+.head{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font-size:clamp(28px,4vw,40px);font-weight:600}
+.head p{margin:4px 0 0;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.grid{display:grid;gap:16px}
+.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi b{display:block;font:600 32px/1 Outfit,sans-serif;margin-bottom:4px}
+.kpi span{color:var(--mut);font-size:14px}
+.kpi.hot b{color:var(--red)}.kpi.go b{color:var(--sea)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;text-decoration:none;color:var(--ink)}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.ghost{background:none;border-color:transparent;color:var(--blue)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.btn.danger{color:var(--red)}
+.btn:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.sp{flex:1}
+.muted{color:var(--mut)}
+.small{font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.ok{background:var(--seaBg);color:var(--sea)}.warn{background:var(--amberBg);color:var(--amber)}.bad{background:var(--redBg);color:var(--red)}.neutral{background:var(--soft);color:var(--mut)}
+.left{font:600 15px Outfit,sans-serif;border-radius:10px;padding:4px 10px;white-space:nowrap}
+</style>
+<main id="main" aria-live="polite">
+ <div class="card"><h2>Loading your data…</h2><p class="muted" id="loadNote">Connecting to the session database.</p></div>
+</main>
+
+<style>
+.appt{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+.appt:first-child{border-top:0}
+.time{font:600 17px/1.2 Outfit,sans-serif;color:var(--blue)}
+.time small{display:block;font:400 13px Inter,sans-serif;color:var(--mut)}
+.who2{font-weight:600;font-size:17px;cursor:pointer;background:none;border:0;padding:0;text-align:left}
+.meta{color:var(--mut);font-size:14px;margin-top:2px}
+.outs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;max-width:460px}
+.outs button{min-height:46px;border-radius:12px;border:1.5px solid;background:none;font-weight:600;cursor:pointer;font-size:15px}
+.outs .o1{color:var(--sea);border-color:var(--sea)}.outs .o2{color:var(--amber);border-color:var(--amber)}.outs .o3{color:var(--red);border-color:var(--red)}
+.outs button:hover{background:var(--soft)}
+.day{margin-bottom:18px}
+.day h3{font-size:18px;margin-bottom:6px;display:flex;gap:10px;align-items:baseline}
+.day h3 small{font:400 14px Inter,sans-serif;color:var(--mut)}
+.day.is-today h3{color:var(--blue)}
+.empty{text-align:center;padding:40px 16px}
+.empty h2{font-size:24px;margin-bottom:6px}
+.empty p{color:var(--mut);max-width:440px;margin:0 auto 16px}
+.list{display:grid}
+.li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:14px 4px;border-top:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;width:100%}
+.li:first-child{border-top:0}
+.li:hover{background:var(--soft)}
+.al{padding:12px 0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.al:first-of-type{border-top:0}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right}
+.field{display:grid;gap:4px;margin-bottom:12px}
+.field label{font-size:14px;font-weight:600}
+input,select,textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-size:16px}
+textarea{min-height:84px;resize:vertical}
+.f2{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--sea);border-radius:99px}
+.msg{background:var(--soft);border-radius:12px;padding:14px;white-space:pre-wrap}
+.sec{font:600 13px Inter,sans-serif;color:var(--mut);margin:18px 0 6px}
+</style>
+
+<style>
+dialog{border:0;padding:0;border-radius:20px;background:var(--card);color:var(--ink);width:min(640px,calc(100% - 24px));max-height:calc(100% - 24px)}
+dialog::backdrop{background:rgba(8,18,30,.55)}
+.sh{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+.sh h2{font-size:22px;flex:1}
+.sb{padding:18px}
+.x{width:44px;height:44px;border-radius:12px;border:0;background:var(--soft);cursor:pointer;font-size:22px;line-height:1}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 32px);z-index:10}
+#toast.on{opacity:1}
+</style>
+<dialog id="sheet" aria-labelledby="shTitle"><div class="sh"><h2 id="shTitle"></h2><button class="x" data-act="close" aria-label="Close">×</button></div><div class="sb" id="shBody"></div></dialog>
+<div id="toast" role="status"></div>
+
+<script type="module">
+import {firebaseConfig} from './firebase-config.js';
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,orderBy,limit} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+{
+const ADMIN='5ecudollars@gmail.com';
+const fbApp=initializeApp(firebaseConfig);
+const auth=getAuth(fbApp);
+let fdb;try{fdb=initializeFirestore(fbApp,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){fdb=initializeFirestore(fbApp,{})}
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const today=()=>ymd(new Date());
+const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
+const fDate=(s,o={weekday:'short',month:'short',day:'numeric'})=>s?parse(s).toLocaleDateString(undefined,o):'';
+const fTime=t=>{if(!t)return'';let[h,m]=t.split(':').map(Number);const ap=h>=12?'pm':'am';h=h%12||12;return h+':'+pad(m)+' '+ap};
+const monday=s=>{const d=parse(s);const k=(d.getDay()+6)%7;d.setDate(d.getDate()-k);return ymd(d)};
+const daysAgo=s=>Math.round((parse(today())-parse(s))/864e5);
+const COUNT=['completed','late','noshow'];
+const OUT={completed:['Completed','ok'],late:['Late cancel','warn'],noshow:['No-show','bad']};
+const chip=o=>OUT[o]?`<span class="chip ${OUT[o][1]}">${OUT[o][0]}</span>`:'';
+const greet=n=>{const w=String(n||'').trim().split(/\s+/);if(/&| and /i.test(n)&&w.length>2)return w.slice(0,-1).join(' ');return w[0]||'there'};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)};
+
+/* ---------- state ---------- */
+const S={db:null,user:null,me:null,owner:false,role:null,trainerId:null,viewAs:null,view:'today',
+ trainers:[],clients:[],packages:[],appts:[],audit:[],settings:{low:2,inactive:21,pile:2,sign:'Alex'},
+ got:{},week:monday(today()),q:'',cf:'active',tf:'',rFrom:addDays(today(),-13),rTo:today(),cred:{},alerts:null,};
+
+/* ---------- data layer (Firebase) ---------- */
+let subs=[];
+const settle=p=>Promise.race([p,new Promise(r=>setTimeout(()=>r('queued'),6000))]);
+const store={
+ sub(col,cb,q){const r=collection(fdb,col);const u=onSnapshot(q?query(r,...q):r,s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),e=>{console.warn(col,e);cb([])});subs.push(u);return u},
+ subDoc(path,cb){const u=onSnapshot(doc(fdb,path),s=>cb(s.exists()?s.data():null),()=>cb(null));subs.push(u);return u},
+ async add(col,d){const r=doc(collection(fdb,col));await settle(setDoc(r,{...d,created:Date.now()}));return{id:r.id}},
+ upd:(col,id,d)=>settle(updateDoc(doc(fdb,col,id),d)),
+ set:(path,d)=>settle(setDoc(doc(fdb,path),d)),
+ del:(col,id)=>settle(deleteDoc(doc(fdb,col,id)))
+};
+async function save(fn,ok,audit){
+ try{const r=await fn();if(audit)await log(audit);if(ok)toast(r==='queued'?ok+' (will sync when online)':ok);return true}
+ catch(e){toast(e?.code==='permission-denied'?"You don't have permission to change that.":"Couldn't save. Check your connection and try again.");return false}
+}
+function log(text){return store.add('audit',{ts:Date.now(),by:S.me||'',email:S.email||'',tid:S.role==='trainer'?S.trainerId:'',text}).catch(()=>{})}
+
+/* ---------- derived ---------- */
+const byId=(arr,id)=>arr.find(x=>x.id===id);
+const cName=id=>byId(S.clients,id)?.name||'Unknown client';
+const tName=id=>byId(S.trainers,id)?.name||'Unassigned';
+const sortA=(a,b)=>(a.date+a.time).localeCompare(b.date+b.time);
+const isPast=a=>{const end=new Date(parse(a.date));const[h,m]=(a.time||'00:00').split(':').map(Number);end.setHours(h,m+(+a.dur||60));return end<new Date()};
+function derive(){
+ const cred={};
+ for(const c of S.clients){
+  const pk=S.packages.filter(p=>p.clientId===c.id&&!p.closed).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.created||0)-(b.created||0)).map(p=>({...p,used:0}));
+  const used=S.appts.filter(a=>a.clientId===c.id&&COUNT.includes(a.outcome)).sort(sortA);
+  let i=0;for(const a of used){while(i<pk.length&&pk[i].used>=(+pk[i].sessions||0))i++;if(i<pk.length)pk[i].used++}
+  const total=pk.reduce((s,p)=>s+(+p.sessions||0),0);
+  const done=used.filter(a=>a.outcome==='completed');
+  cred[c.id]={total,used:used.length,left:total-used.length,pk,last:done.length?done[done.length-1].date:null};
+ }
+ S.cred=cred;
+ const st=S.settings,t=today(),act=S.clients.filter(c=>(c.status||'active')==='active');
+ S.alerts={
+  low:act.filter(c=>cred[c.id].left<=st.low).sort((a,b)=>cred[a.id].left-cred[b.id].left),
+  unlogged:S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA),
+  inactive:act.filter(c=>{const l=cred[c.id].last;return l?daysAgo(l)>st.inactive:(Date.now()-(c.created||0))/864e5>st.inactive}),
+  pile:act.map(c=>({c,n:S.appts.filter(a=>a.clientId===c.id&&(a.outcome==='late'||a.outcome==='noshow')&&daysAgo(a.date)<=30&&a.date<=t).length})).filter(x=>x.n>=st.pile)
+ };
+}
+const leftTag=id=>{const l=S.cred[id]?.left??0;const c=l<=0?'bad':l<=S.settings.low?'warn':'ok';const txt=l<0?`Owes ${-l}`:l===1?'1 left':`${l} left`;return `<span class="left ${c}">${txt}</span>`};
+
+/* ---------- roles ---------- */
+const mode=()=>S.role==='admin'&&!S.viewAs?'admin':(S.role==='trainer'||S.viewAs)?'trainer':S.role;
+const myT=()=>S.viewAs||S.trainerId;
+const NAV={admin:[['today','Today'],['schedule','Schedule'],['clients','Clients'],['alerts','Alerts'],['reports','Reports'],['team','Team'],['activity','Activity']],
+ trainer:[['today','My day'],['schedule','My week'],['clients','My clients']]};
+function myClients(){if(mode()==='admin')return S.clients;const t=myT();const ids=new Set(S.appts.filter(a=>a.trainerId===t).map(a=>a.clientId));return S.clients.filter(c=>c.trainerId===t||ids.has(c.id))}
+function myAppts(){return mode()==='admin'?S.appts:S.appts.filter(a=>a.trainerId===myT())}
+
+/* ---------- render ---------- */
+function render(){
+ const m=mode();
+ const nav=NAV[m]||[];
+ if(!nav.find(n=>n[0]===S.view))S.view='today';
+ $('#nav').innerHTML=nav.map(([k,l])=>`<button data-act="nav" data-v="${k}" ${S.view===k?'aria-current="page"':''}>${l}${k==='alerts'&&alertCount()?` (${alertCount()})`:''}</button>`).join('');
+ $('#who').textContent=m==='admin'?'Admin':m==='trainer'?tName(myT()):S.email||'Signed out';
+ $('#who').hidden=!S.authUser;$('#outBtn').hidden=!S.authUser;
+ $('#previewBar').innerHTML=S.viewAs?`<div class="preview"><span>Previewing the trainer app as <b>${E(tName(S.viewAs))}</b>. Trainers see only this.</span><span class="sp"></span><button class="btn sm" data-act="exitPreview">Back to admin</button></div>`:'';
+ const a=document.activeElement,aid=a?.id,sel=a?.selectionStart;
+ const main=$('#main');
+ if(S.role==='signedout'){main.innerHTML=signIn();return}
+ if(!S.ready){return}
+ if(m==='none'){main.innerHTML=noAccess();return}
+ derive();
+ main.innerHTML=(V[S.view]||V.today)();
+ if(aid){const el=document.getElementById(aid);if(el&&el!==document.activeElement){el.focus();try{el.setSelectionRange(sel,sel)}catch{}}}
+}
+const alertCount=()=>{if(!S.alerts)return 0;const x=S.alerts;return x.low.length+x.unlogged.length+x.inactive.length+x.pile.length};
+
+function noAccess(){return `<div class="card empty"><h2>This account isn't set up yet</h2><p>You're signed in as <b>${E(S.email)}</b>. Ask the owner to add this email to your trainer profile, then reopen the app.</p><button class="btn" data-act="signout">Sign in with a different account</button></div>`}
+function signIn(){return `<div class="card empty" style="max-width:520px;margin:6vh auto 0"><h2>Welcome to MFS</h2><p>Sign in with the Google account your trainer profile uses.</p><button class="btn pri" data-act="signin" style="min-width:240px">Sign in with Google</button><p class="muted small" style="margin-top:18px">On a phone, add this page to your home screen for the app experience: Share, then Add to Home Screen (iPhone), or the menu, then Install app (Android).</p></div>`}
+
+function apptRow(a,opts={}){
+ const c=byId(S.clients,a.clientId)||{};const admin=mode()==='admin';
+ const past=isPast(a);
+ let status='';
+ if(a.cancelled)status='<span class="chip neutral">Cancelled</span>';
+ else if(a.outcome)status=chip(a.outcome);
+ else if(past)status='<span class="chip bad">Not logged</span>';
+ const btns=!a.outcome&&!a.cancelled?`<div class="outs"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`:'';
+ return `<div class="appt"><div class="time">${fTime(a.time)}<small>${+a.dur||60} min</small>${opts.date?`<small>${fDate(a.date)}</small>`:''}</div>
+ <div><div class="row"><button class="who2" data-act="client" data-id="${E(a.clientId)}">${E(c.name||'Unknown client')}</button>${leftTag(a.clientId)}${status}<span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Details</button></div>
+ <div class="meta">${admin?E(tName(a.trainerId))+' · ':''}${E(c.address||'No address on file')}</div>
+ ${a.note?`<div class="meta">“${E(a.note)}”</div>`:''}${btns}</div></div>`;
+}
+
+const V={};
+V.today=()=>{
+ const m=mode(),t=today();
+ const list=myAppts().filter(a=>a.date===t&&!a.cancelled).sort(sortA);
+ const overdue=myAppts().filter(a=>a.date<t&&!a.outcome&&!a.cancelled).sort(sortA);
+ const done=list.filter(a=>a.outcome).length;
+ const head=`<div class="head"><div><h1>${m==='admin'?'Today':'My day'}</h1><p>${fDate(t,{weekday:'long',month:'long',day:'numeric'})}</p></div>
+ <div class="row">${m==='admin'?'<button class="btn" data-act="newClient">New client</button><button class="btn pri" data-act="newAppt">New appointment</button>':'<button class="btn pri" data-act="quickPick">Log a session</button>'}</div></div>`;
+ const k=m==='admin'?S.alerts:null;
+ const kpis=`<div class="kpis"><div class="kpi"><b>${list.length}</b><span>sessions today</span></div><div class="kpi go"><b>${done}</b><span>logged</span></div><div class="kpi ${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length?'hot':''}"><b>${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length}</b><span>waiting to be logged</span></div>${k?`<div class="kpi ${k.low.length?'hot':''}"><b>${k.low.length}</b><span>packages running low</span></div>`:''}</div>`;
+ const sched=list.length?list.map(a=>apptRow(a)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
+ const od=overdue.length?`<div class="card" style="margin-top:16px"><h2 style="font-size:20px">Still to log from earlier</h2>${overdue.map(a=>apptRow(a,{date:1})).join('')}</div>`:'';
+ const side=m==='admin'?`<div class="card"><div class="row"><h2 style="font-size:20px">Needs attention</h2><span class="sp"></span><button class="btn sm ghost" data-act="nav" data-v="alerts">All alerts</button></div>${alertMini()}</div>`:`<div class="card"><h2 style="font-size:20px">My clients</h2><div class="list">${myClients().filter(c=>(c.status||'active')==='active').slice(0,8).map(c=>`<button class="li" data-act="client" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')||'<p class="muted">No clients assigned yet.</p>'}</div></div>`;
+ return head+kpis+`<div class="grid two"><div><div class="card">${sched}</div>${od}</div><div>${side}</div></div>`;
+};
+function alertMini(){const x=S.alerts,rows=[];
+ x.unlogged.slice(0,3).forEach(a=>rows.push(`<div class="al"><span class="chip bad">Not logged</span><span>${E(cName(a.clientId))} · ${fDate(a.date)}</span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log</button></div>`));
+ x.low.slice(0,4).forEach(c=>rows.push(`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button></div>`));
+ x.pile.slice(0,2).forEach(p=>rows.push(`<div class="al"><span class="chip warn">${p.n} missed</span><span>${E(p.c.name)}</span></div>`));
+ x.inactive.slice(0,2).forEach(c=>rows.push(`<div class="al"><span class="chip neutral">Quiet</span><span>${E(c.name)}</span></div>`));
+ return rows.join('')||'<p class="muted">All clear. No low packages, unlogged sessions or quiet clients.</p>'}
+
+V.schedule=()=>{
+ const m=mode(),ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i)),t=today();
+ let ap=myAppts().filter(a=>a.date>=ws&&a.date<=days[6]);
+ if(m==='admin'&&S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
+ const head=`<div class="head"><div><h1>${m==='admin'?'Schedule':'My week'}</h1><p>${fDate(ws,{month:'long',day:'numeric'})} to ${fDate(days[6],{month:'long',day:'numeric'})}</p></div>
+ <div class="row"><button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>${m==='admin'?`<select id="tf" aria-label="Filter by trainer" style="width:auto"><option value="">All trainers</option>${S.trainers.map(x=>`<option value="${x.id}" ${S.tf===x.id?'selected':''}>${E(x.name)}</option>`).join('')}</select><button class="btn pri" data-act="newAppt">New appointment</button>`:''}</div></div>`;
+ const body=days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="day ${d===t?'is-today':''}"><h3>${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small></h3><div class="card">${l.length?l.map(a=>apptRow(a)).join(''):'<p class="muted small" style="margin:0">No sessions</p>'}</div></div>`}).join('');
+ return head+body;
+};
+
+V.clients=()=>{
+ const m=mode();let cl=myClients();
+ if(S.cf!=='all')cl=cl.filter(c=>(c.status||'active')===S.cf);
+ const q=S.q.trim().toLowerCase();if(q)cl=cl.filter(c=>[c.name,c.phone,c.email,c.address].join(' ').toLowerCase().includes(q));
+ cl=[...cl].sort((a,b)=>a.name.localeCompare(b.name));
+ const head=`<div class="head"><div><h1>${m==='admin'?'Clients':'My clients'}</h1><p>${myClients().filter(c=>(c.status||'active')==='active').length} active</p></div>${m==='admin'?'<button class="btn pri" data-act="newClient">New client</button>':''}</div>`;
+ const tools=`<div class="row" style="margin-bottom:14px"><input id="q" type="search" placeholder="Search name, phone, email or address" value="${E(S.q)}" style="max-width:420px"><div class="tabs" style="margin:0">${['active','paused','former','all'].map(s=>`<button data-act="cf" data-s="${s}" aria-pressed="${S.cf===s}">${s[0].toUpperCase()+s.slice(1)}</button>`).join('')}</div></div>`;
+ if(!S.clients.length)return head+`<div class="card empty"><h2>No clients yet</h2><p>${m==='admin'?'Add your first client with their contact details, then load a session package under their profile.':'Clients assigned to you will appear here.'}</p>${m==='admin'?'<button class="btn pri" data-act="newClient">Add your first client</button>':''}</div>`;
+ const list=cl.map(c=>{const cr=S.cred[c.id];return `<button class="li" data-act="client" data-id="${c.id}"><span><b>${E(c.name)}</b><span class="meta" style="display:block">${m==='admin'?E(tName(c.trainerId))+' · ':''}${cr.last?'Last session '+fDate(cr.last):'No sessions yet'}</span></span>${leftTag(c.id)}</button>`}).join('');
+ return head+tools+`<div class="card"><div class="list">${list||'<p class="muted">No clients match.</p>'}</div></div>`;
+};
+
+V.alerts=()=>{
+ const x=S.alerts,st=S.settings;
+ const sec=(t,d,rows)=>`<div class="card"><h2 style="font-size:20px">${t} <span class="muted" style="font:400 15px Inter">${rows.length}</span></h2><p class="muted small" style="margin:4px 0 8px">${d}</p>${rows.join('')||'<p class="muted small">Nothing here.</p>'}</div>`;
+ return `<div class="head"><div><h1>Alerts</h1><p>What needs a decision or a follow-up.</p></div></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">`+
+ sec('Sessions not logged','Appointments that have ended with no result recorded.',x.unlogged.map(a=>`<div class="al"><span>${E(cName(a.clientId))}<span class="meta" style="display:block">${fDate(a.date)} ${fTime(a.time)} · ${E(tName(a.trainerId))}</span></span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log it</button></div>`))+
+ sec('Packages running low',`Active clients with ${st.low} or fewer sessions left.`,x.low.map(c=>`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button><button class="btn sm" data-act="addPkg" data-id="${c.id}">Add package</button></div>`))+
+ sec('Late cancels and no-shows piling up',`${st.pile} or more in the last 30 days.`,x.pile.map(p=>`<div class="al"><span class="chip warn">${p.n} in 30 days</span><span>${E(p.c.name)}</span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${p.c.id}">Open</button></div>`))+
+ sec('Clients gone quiet',`No completed session in ${st.inactive}+ days.`,x.inactive.map(c=>`<div class="al"><span>${E(c.name)}<span class="meta" style="display:block">${S.cred[c.id].last?'Last session '+fDate(S.cred[c.id].last):'Never trained'}</span></span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${c.id}">Open</button></div>`))+`</div>`;
+};
+
+V.reports=()=>{
+ const f=S.rFrom,t=S.rTo;
+ const ap=S.appts.filter(a=>a.date>=f&&a.date<=t&&COUNT.includes(a.outcome));
+ const ids=[...new Set([...S.trainers.map(x=>x.id),...ap.map(a=>a.trainerId||'')])];
+ const rows=ids.map(id=>{const l=ap.filter(a=>(a.trainerId||'')===id);const tr=byId(S.trainers,id);const hrs=l.reduce((s,a)=>s+(+a.dur||60),0)/60;
+  return {n:tr?.name||'Unassigned',c:l.filter(a=>a.outcome==='completed').length,lt:l.filter(a=>a.outcome==='late').length,ns:l.filter(a=>a.outcome==='noshow').length,h:hrs,p:tr?.pay?hrs*tr.pay:null}}).filter(r=>r.c+r.lt+r.ns||S.trainers.find(x=>x.name===r.n));
+ const tot=rows.reduce((s,r)=>({c:s.c+r.c,lt:s.lt+r.lt,ns:s.ns+r.ns,h:s.h+r.h,p:s.p+(r.p||0)}),{c:0,lt:0,ns:0,h:0,p:0});
+ const money=v=>v==null?'—':'$'+v.toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
+ return `<div class="head"><div><h1>Reports</h1><p>Trainer hours for payroll, and exports of everything in the app.</p></div></div>
+ <div class="card"><div class="row" style="align-items:end"><div class="field" style="margin:0"><label for="rFrom">From</label><input type="date" id="rFrom" value="${f}"></div><div class="field" style="margin:0"><label for="rTo">To</label><input type="date" id="rTo" value="${t}"></div><button class="btn sm" data-act="range" data-r="14">Last 2 weeks</button><button class="btn sm" data-act="range" data-r="month">This month</button></div>
+ <div class="sec">Trainer hours · ${fDate(f)} to ${fDate(t)}</div>
+ <table class="stack"><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late cancel</th><th class="n">No-show</th><th class="n">Hours</th><th class="n">Est. pay</th></tr></thead><tbody>
+ ${rows.map(r=>`<tr><td>${E(r.n)}</td><td class="n">${r.c}</td><td class="n">${r.lt}</td><td class="n">${r.ns}</td><td class="n">${r.h.toFixed(2)}</td><td class="n">${money(r.p)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">No logged sessions in this range.</td></tr>'}
+ <tr style="font-weight:600"><td>Total</td><td class="n">${tot.c}</td><td class="n">${tot.lt}</td><td class="n">${tot.ns}</td><td class="n">${tot.h.toFixed(2)}</td><td class="n">${money(tot.p)}</td></tr></tbody></table>
+ <p class="muted small">Hours count every session that uses a package credit (completed, late cancel, no-show) at its scheduled length. Pay is hours × the hourly rate on the Team page. Estimate only; confirm against payroll.</p></div>
+ <div class="card" style="margin-top:16px"><h2 style="font-size:20px">Export</h2><p class="muted small">Download a spreadsheet file you can open in Google Sheets or Excel. Keep a copy regularly; it's your backup.</p>
+ <div class="row"><button class="btn" data-act="export" data-x="sessions">Sessions in this range</button><button class="btn" data-act="export" data-x="allsessions">All sessions</button><button class="btn" data-act="export" data-x="clients">Clients and balances</button><button class="btn" data-act="export" data-x="packages">Packages</button></div></div>`;
+};
+
+V.team=()=>{
+ const st=S.settings;
+ const tr=S.trainers.map(t=>`<div class="al"><span><b>${E(t.name)}</b><span class="meta" style="display:block">${t.pay?'$'+E(t.pay)+'/hr · ':''}${t.email?'Signs in as '+E(t.email):'No email yet, so they can’t sign in'}</span></span><span class="sp"></span><button class="btn sm" data-act="preview" data-id="${t.id}">Preview their app</button><button class="btn sm ghost" data-act="trainer" data-id="${t.id}">Edit</button></div>`).join('');
+ return `<div class="head"><div><h1>Team</h1><p>Trainers, account access and alert settings.</p></div><button class="btn pri" data-act="trainer">Add trainer</button></div>
+ <div class="grid two"><div class="card"><h2 style="font-size:20px">Trainers</h2>${tr||`<div class="empty" style="padding:24px 8px"><p>Add yourself and each trainer. Add their Gmail address so they can sign in. A trainer only sees their own schedule and clients.</p><button class="btn pri" data-act="trainer">Add a trainer</button></div>`}
+ <div class="sec">How a trainer gets in</div><ol class="small muted" style="padding-left:18px;margin:0"><li>Add them here with the Gmail address they use.</li><li>Send them the app link.</li><li>They tap Sign in with Google and see only their own day. To remove access, remove the trainer or change the email.</li></ol></div>
+ <div class="card"><h2 style="font-size:20px">Alert settings</h2><form id="setF">
+ <div class="field"><label for="sLow">Package running low at (sessions left)</label><input id="sLow" type="number" min="0" value="${st.low}"></div>
+ <div class="field"><label for="sIn">Client gone quiet after (days)</label><input id="sIn" type="number" min="1" value="${st.inactive}"></div>
+ <div class="field"><label for="sPile">Flag late cancels + no-shows at (in 30 days)</label><input id="sPile" type="number" min="1" value="${st.pile}"></div>
+ <div class="field"><label for="sSign">Sign-off on client messages</label><input id="sSign" value="${E(st.sign)}"></div>
+ <button class="btn pri" type="submit">Save settings</button></form></div></div>`;
+};
+
+V.activity=()=>`<div class="head"><div><h1>Activity</h1><p>Every change, who made it and when. Newest first.</p></div></div><div class="card">${S.audit.length?`<div class="list">${S.audit.map(r=>`<div class="al"><span>${E(r.text)}<span class="meta" style="display:block">${new Date(r.ts).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})} · <span>${r.tid?E(tName(r.tid)):'Admin'}</span></span></span></div>`).join('')}</div>`:'<div class="empty"><h2>No activity yet</h2><p>Changes to clients, packages and sessions will be recorded here automatically.</p></div>'}</div>`;
+
+/* ---------- sheets ---------- */
+const sheet=$('#sheet');
+function open(title,html){$('#shTitle').textContent=title;$('#shBody').innerHTML=html;if(!sheet.open)sheet.showModal();$('#shBody').scrollTop=0}
+function close(){if(sheet.open)sheet.close()}
+const opt=(arr,sel,blank)=>(blank?`<option value="">${blank}</option>`:'')+arr.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${E(x.name)}</option>`).join('');
+
+function clientSheet(id){
+ const c=byId(S.clients,id);if(!c)return;const admin=mode()==='admin',cr=S.cred[id];
+ const hist=S.appts.filter(a=>a.clientId===id&&(a.outcome||a.cancelled)).sort(sortA).reverse();
+ const up=S.appts.filter(a=>a.clientId===id&&!a.outcome&&!a.cancelled&&a.date>=today()).sort(sortA);
+ const prog=S.appts.filter(a=>a.clientId===id&&a.prog).sort(sortA);
+ const pm=[['chair','Chair stand (30-sec reps)',1],['bal','Single-leg balance (sec)',1],['tug','Timed Up and Go (sec)',-1]];
+ const progRows=pm.map(([k,l,dir])=>{const v=prog.filter(a=>a.prog[k]!==''&&a.prog[k]!=null);if(!v.length)return'';const s=+v[0].prog[k],e=+v[v.length-1].prog[k],d=e-s;const good=d*dir>0;return `<tr><td>${l}</td><td class="n">${s}</td><td class="n">${e}</td><td class="n" style="color:${d===0?'inherit':good?'var(--sea)':'var(--red)'}">${d>0?'+':''}${Math.round(d*10)/10}</td></tr>`}).join('');
+ const pk=S.packages.filter(p=>p.clientId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+ const pkRows=pk.map(p=>{const al=cr.pk.find(x=>x.id===p.id);const used=al?al.used:0;const pct=p.closed?0:Math.min(100,used/(+p.sessions||1)*100);
+  return `<div class="al" style="display:block"><div class="row"><b>${E(p.sessions)} sessions</b><span class="muted small">bought ${fDate(p.date)}</span><span class="sp"></span>${p.closed?'<span class="chip neutral">Closed</span>':`<span class="small">${used} used · ${(+p.sessions||0)-used} left</span>`}${admin&&!p.closed?`<button class="btn sm ghost danger" data-act="closePkg" data-id="${p.id}">Close</button>`:''}</div>${p.closed?'':`<div class="bar"><i style="width:${pct}%"></i></div>`}${p.note?`<div class="meta">${E(p.note)}</div>`:''}</div>`}).join('');
+ const info=[['Phone',c.phone],['Email',c.email],['Address',c.address],['Primary trainer',tName(c.trainerId)],['Status',(c.status||'active')]];
+ open(c.name,`<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:${cr.left<=0?'var(--red)':cr.left<=S.settings.low?'var(--amber)':'var(--sea)'}">${cr.left}</b><span>sessions left</span></div><div class="kpi"><b>${cr.used}</b><span>used</span></div><div class="kpi"><b>${cr.total}</b><span>bought</span></div></div>
+ <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="quick" data-id="${id}">Log a session</button><button class="btn" data-act="balance" data-id="${id}">Send balance</button>${admin?`<button class="btn" data-act="newAppt" data-c="${id}">Schedule</button><button class="btn" data-act="editClient" data-id="${id}">Edit</button>`:''}</div>
+ ${info.map(([l,v])=>`<div class="row small" style="padding:4px 0"><span class="muted" style="width:120px">${l}</span><span style="flex:1">${E(v||'—')}</span></div>`).join('')}
+ ${c.health?`<div class="sec">Health flags</div><div class="msg" style="background:var(--redBg)">${E(c.health)}</div>`:''}
+ ${c.goals?`<div class="sec">Goals</div><div class="msg">${E(c.goals)}</div>`:''}
+ ${c.notes?`<div class="sec">Notes</div><div class="msg">${E(c.notes)}</div>`:''}
+ <div class="sec">Packages</div>${pkRows||'<p class="muted small">No packages loaded yet.</p>'}${admin?`<button class="btn sm" data-act="addPkg" data-id="${id}" style="margin-top:8px">Add package</button>`:''}
+ ${up.length?`<div class="sec">Upcoming</div>${up.slice(0,5).map(a=>`<div class="al"><span>${fDate(a.date)} · ${fTime(a.time)}</span><span class="muted small">${E(tName(a.trainerId))}</span><span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Open</button></div>`).join('')}`:''}
+ ${progRows?`<div class="sec">Progress: first test vs. latest</div><div class="scroll"><table><thead><tr><th>Test</th><th class="n">First</th><th class="n">Latest</th><th class="n">Change</th></tr></thead><tbody>${progRows}</tbody></table></div>`:''}
+ <div class="sec">History</div>${hist.slice(0,30).map(a=>`<div class="al"><span>${fDate(a.date)}</span>${a.cancelled?'<span class="chip neutral">Cancelled</span>':chip(a.outcome)}<span class="muted small">${E(tName(a.trainerId))}</span>${a.note?`<span class="meta" style="flex-basis:100%">“${E(a.note)}”</span>`:''}</div>`).join('')||'<p class="muted small">No sessions logged yet.</p>'}
+ ${admin?`<div class="sec">Danger zone</div><button class="btn sm danger" data-act="delClient" data-id="${id}">Delete client</button>`:''}`);
+}
+
+function clientForm(c={}){
+ open(c.id?'Edit client':'New client',`<form id="cF" data-id="${c.id||''}">
+ <div class="field"><label for="cn">Name</label><input id="cn" required value="${E(c.name)}" placeholder="For couples, e.g. Jim & Barbara Smith"></div>
+ <div class="f2"><div class="field"><label for="cp">Phone</label><input id="cp" type="tel" value="${E(c.phone)}"></div><div class="field"><label for="ce">Email</label><input id="ce" type="email" value="${E(c.email)}"></div></div>
+ <div class="field"><label for="ca">Address</label><input id="ca" value="${E(c.address)}"></div>
+ <div class="f2"><div class="field"><label for="ct">Primary trainer</label><select id="ct">${opt(S.trainers,c.trainerId,'Unassigned')}</select></div><div class="field"><label for="cs">Status</label><select id="cs">${['active','paused','former'].map(s=>`<option ${s===(c.status||'active')?'selected':''}>${s}</option>`).join('')}</select></div></div>
+ <div class="field"><label for="cg">Goals</label><textarea id="cg">${E(c.goals)}</textarea></div>
+ <div class="field"><label for="ch">Health flags</label><textarea id="ch" placeholder="Shown to the trainer before every session">${E(c.health)}</textarea></div>
+ <div class="field"><label for="co">Notes</label><textarea id="co">${E(c.notes)}</textarea></div>
+ ${c.id?'':`<div class="f2"><div class="field"><label for="cpk">Starting package (sessions)</label><input id="cpk" type="number" min="0" placeholder="Optional"></div><div class="field"><label for="cpd">Purchased on</label><input id="cpd" type="date" value="${today()}"></div></div>`}
+ <button class="btn pri" type="submit">${c.id?'Save changes':'Add client'}</button></form>`);
+}
+
+function pkgForm(cid){open('Add package',`<form id="pF" data-c="${cid}"><p class="muted" style="margin-top:0">For ${E(cName(cid))}. New sessions are used after any older package runs out.</p>
+ <div class="f2"><div class="field"><label for="ps">Sessions</label><input id="ps" type="number" min="1" required value="10"></div><div class="field"><label for="pd">Purchased on</label><input id="pd" type="date" value="${today()}"></div></div>
+ <div class="field"><label for="pn">Note</label><input id="pn" placeholder="Optional, e.g. paid by check"></div><button class="btn pri" type="submit">Add package</button></form>`)}
+
+function apptForm(a={},cid){
+ const admin=mode()==='admin',c=byId(S.clients,a.clientId||cid);
+ const repeat=!a.id?`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,12].map(n=>`<option value="${n}">${n===1?'Just once':n+' weeks'}</option>`).join('')}</select></div>`:'';
+ open(a.id?'Reschedule':'New appointment',`<form id="aF" data-id="${a.id||''}">
+ ${admin?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt([...S.clients].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),a.clientId||cid,'Choose a client')}</select></div>
+ <div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>`:`<p style="margin-top:0"><b>${E(c?.name)}</b></p>`}
+ <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||60}"></div>${repeat}</div>
+ <button class="btn pri" type="submit">${a.id?'Save new time':'Add to schedule'}</button></form>`);
+}
+
+function apptSheet(id){
+ const a=byId(S.appts,id);if(!a)return;const admin=mode()==='admin',c=byId(S.clients,a.clientId)||{};
+ open(c.name||'Appointment',`<p style="margin-top:0"><b>${fDate(a.date,{weekday:'long',month:'long',day:'numeric'})}</b> at ${fTime(a.time)} · ${+a.dur||60} min<br><span class="muted">${E(tName(a.trainerId))} · ${E(c.address||'No address')} · ${E(c.phone||'No phone')}</span></p>
+ ${c.health?`<div class="msg" style="background:var(--redBg);margin-bottom:12px"><b>Health flags:</b> ${E(c.health)}</div>`:''}
+ ${a.outcome?`<p>${chip(a.outcome)} logged${a.note?`: “${E(a.note)}”`:''}</p>`:a.cancelled?'<p><span class="chip neutral">Cancelled</span></p>':`<div class="outs" style="max-width:none;margin-bottom:14px"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`}
+ <div class="row">${!a.outcome&&!a.cancelled?`<button class="btn" data-act="resched" data-id="${a.id}">Reschedule</button>`:''}${a.outcome?`<button class="btn" data-act="balance" data-id="${a.clientId}">Send balance</button>`:''}${a.outcome&&(admin||a.trainerId===myT())?`<button class="btn ghost" data-act="undo" data-id="${a.id}">Undo log</button>`:''}${admin&&!a.outcome&&!a.cancelled?`<button class="btn ghost danger" data-act="cancelA" data-id="${a.id}">Cancel appointment</button>`:''}${admin?`<button class="btn ghost danger" data-act="delA" data-id="${a.id}">Delete</button>`:''}<button class="btn ghost" data-act="client" data-id="${a.clientId}">Client profile</button></div>`);
+}
+
+function logForm(o,aid,cid){
+ const a=aid?byId(S.appts,aid):null,client=a?a.clientId:cid;
+ open(OUT[o]?.[0]||'Log session',`<form id="lF" data-a="${aid||''}" data-c="${client}" data-o="${o}">
+ <p style="margin-top:0"><b>${E(cName(client))}</b> · ${a?fDate(a.date)+' '+fTime(a.time):'today'}</p>
+ <div class="tabs" role="group" aria-label="Result">${Object.entries(OUT).map(([k,[l]])=>`<button type="button" data-act="pickO" data-o="${k}" aria-pressed="${k===o}">${l}</button>`).join('')}</div>
+ <div class="field"><label for="ln">Quick note</label><textarea id="ln" placeholder="What you worked on, how they felt"></textarea></div>
+ <details ${o==='completed'?'':''}><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">Record progress tests</summary>
+ <div class="f2" style="margin-top:8px"><div class="field"><label for="pc">Chair stand (reps)</label><input id="pc" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pb">Balance (sec)</label><input id="pb" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pt">Up and Go (sec)</label><input id="pt" type="number" inputmode="decimal" step="any"></div></div></details>
+ <button class="btn pri" type="submit" style="margin-top:12px;width:100%">Save · uses 1 session</button></form>`);
+}
+
+function quickPick(){const cl=myClients().filter(c=>(c.status||'active')==='active').sort((a,b)=>a.name.localeCompare(b.name));
+ open('Log a session',cl.length?`<p class="muted" style="margin-top:0">For a session that wasn't on the schedule.</p><div class="list">${cl.map(c=>`<button class="li" data-act="quick" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')}</div>`:'<p class="muted">No clients assigned to you yet.</p>')}
+
+function balanceSheet(cid){
+ const c=byId(S.clients,cid);if(!c)return;const l=S.cred[cid].left,n=greet(c.name);
+ const sign=mode()==='trainer'?greet(tName(myT())):S.settings.sign||'';
+ const body=l>2?`Hi ${n}, thanks for today's session! You have ${l} sessions left in your current package. See you next time.`
+  :l>0?`Hi ${n}, thanks for today's session! Just a heads up, you have ${l} session${l>1?'s':''} left in your package. Let me know whenever you'd like to set up your next one.`
+  :l===0?`Hi ${n}, thanks for today's session! That was the last one in your package. Let me know when you'd like to renew and I'll get you set up.`
+  :`Hi ${n}, thanks for today's session! Your package is used up, and we're ${-l} session${-l>1?'s':''} past it. Let me know when you'd like to renew and I'll get you set up.`;
+ const msg=body+(sign?`\n– ${sign}`:'');
+ const tel=String(c.phone||'').replace(/[^\d+]/g,'');
+ open('Send balance',`<p class="muted" style="margin-top:0">To ${E(c.name)}${c.phone?' · '+E(c.phone):''}${c.email?' · '+E(c.email):''}</p>
+ <div class="field"><label for="bm">Message</label><textarea id="bm" style="min-height:130px">${E(msg)}</textarea></div>
+ <div class="row"><button class="btn pri" data-act="copyMsg">Copy message</button>${tel?`<a class="btn" href="sms:${E(tel)}?&body=${encodeURIComponent(msg)}">Open in Messages</a>`:''}${c.email?`<a class="btn" href="mailto:${E(c.email)}?subject=${encodeURIComponent('Your sessions')}&body=${encodeURIComponent(msg)}">Open in email</a>`:''}</div>
+ <p class="muted small">If a button doesn't open your app, copy the message and paste it into a text.</p>`);
+}
+
+function trainerForm(t={}){open(t.id?'Edit trainer':'Add trainer',`<form id="tF" data-id="${t.id||''}">
+ <div class="field"><label for="tn">Name</label><input id="tn" required value="${E(t.name)}"></div>
+ <div class="f2"><div class="field"><label for="tp">Phone</label><input id="tp" type="tel" value="${E(t.phone)}"></div><div class="field"><label for="te">Google email (for sign-in)</label><input id="te" type="email" value="${E(t.email)}" placeholder="name@gmail.com"></div></div>
+ <div class="field"><label for="tr">Hourly pay ($)</label><input id="tr" type="number" min="0" step="0.5" value="${E(t.pay??'')}" placeholder="Leave blank for yourself"></div>
+ <div class="row"><button class="btn pri" type="submit">${t.id?'Save':'Add trainer'}</button>${t.id?`<button type="button" class="btn ghost danger" data-act="delT" data-id="${t.id}">Remove trainer</button>`:''}</div></form>`)}
+
+
+/* ---------- actions ---------- */
+const A={
+ close,
+ nav:d=>{S.view=d.v;close();render();window.scrollTo(0,0)},
+ week:d=>{S.week=+d.d?addDays(S.week,+d.d):monday(today());render()},
+ cf:d=>{S.cf=d.s;render()},
+ range:d=>{if(d.r==='month'){const t=today();S.rFrom=t.slice(0,8)+'01';S.rTo=t}else{S.rTo=today();S.rFrom=addDays(S.rTo,-13)}render()},
+ client:d=>clientSheet(d.id),
+ newClient:()=>clientForm(),
+ editClient:d=>clientForm(byId(S.clients,d.id)),
+ delClient:async d=>{const c=byId(S.clients,d.id);if(!c)return;const b=$('[data-act=delClient]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete for good';return}
+  close();await save(()=>store.del('clients',d.id),'Client deleted',`Deleted client ${c.name}`)},
+ addPkg:d=>pkgForm(d.id),
+ closePkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:true}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
+ newAppt:d=>apptForm({},d.c),
+ appt:d=>apptSheet(d.id),
+ resched:d=>apptForm(byId(S.appts,d.id)),
+ cancelA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.upd('appts',d.id,{cancelled:true}),'Appointment cancelled',`Cancelled ${cName(a.clientId)} on ${fDate(a.date)} ${fTime(a.time)}`)},
+ delA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.del('appts',d.id),'Appointment deleted',`Deleted appointment for ${cName(a.clientId)} on ${fDate(a.date)}${a.outcome?' ('+OUT[a.outcome][0]+')':''}`)},
+ undo:async d=>{const a=byId(S.appts,d.id);if(await save(()=>store.upd('appts',d.id,{outcome:null,note:'',prog:null,loggedAt:null,loggedBy:null}),'Log removed',`Undid ${OUT[a.outcome]?.[0]} for ${cName(a.clientId)} on ${fDate(a.date)}`))apptSheet(d.id)},
+ log:d=>logForm(d.o,d.id),
+ quick:d=>logForm('completed',null,d.id),
+ quickPick,
+ pickO:d=>{const f=$('#lF');f.dataset.o=d.o;$('#shTitle').textContent=OUT[d.o][0];f.querySelectorAll('[data-act=pickO]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.o===d.o))},
+ balance:d=>balanceSheet(d.id),
+ copyMsg:()=>copy($('#bm').value,'Message copied'),
+ copy:d=>copy(d.text,'Copied'),
+ trainer:d=>trainerForm(d.id?byId(S.trainers,d.id):{}),
+ delT:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delT]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}close();await save(async()=>{await store.del('trainers',d.id);if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
+ preview:d=>{S.viewAs=d.id;S.view='today';render();window.scrollTo(0,0)},
+ signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked'||e?.code==='auth/operation-not-supported-in-this-environment')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user'&&e?.code!=='auth/cancelled-popup-request')toast('Sign-in failed. Try again.')}},
+ signout:async()=>{close();await signOut(auth)},
+ exitPreview:()=>{S.viewAs=null;S.view='team';render()},
+ export:d=>doExport(d.x)
+};
+async function copy(t,m){try{await navigator.clipboard.writeText(t);toast(m)}catch{toast('Select the text and copy it manually')}}
+
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){e.preventDefault();f({...el.dataset})}});
+sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;render()}});
+document.addEventListener('change',e=>{const id=e.target.id;if(id==='tf'){S.tf=e.target.value;render()}if(id==='rFrom'||id==='rTo'){S[id]=e.target.value;render()}});
+
+document.addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.target,v=id=>$('#'+id)?.value?.trim()??'';
+ if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
+  if(f.dataset.id){if(await save(()=>store.upd('clients',f.dataset.id,d),'Client saved',`Updated client ${d.name}`))clientSheet(f.dataset.id)}
+  else{let ref;const ok=await save(async()=>{ref=await store.add('clients',d)},'Client added',`Added client ${d.name}`);
+   if(ok&&+v('cpk')>0)await save(()=>store.add('packages',{clientId:ref.id,sessions:+v('cpk'),date:v('cpd')||today(),note:'',closed:false}),null,`Loaded a ${+v('cpk')}-session package for ${d.name}`);
+   if(ok)close()}}
+ if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps');if(!(n>0))return;if(await save(()=>store.add('packages',{clientId:cid,sessions:n,date:v('pd')||today(),note:v('pn'),closed:false}),'Package added',`Loaded a ${n}-session package for ${cName(cid)}`))clientSheet(cid)}
+ if(f.id==='aF'){const id=f.dataset.id,date=v('ad'),time=v('ah'),dur=+v('al')||60;
+  if(id){const a=byId(S.appts,id);const d={date,time,dur};if(mode()==='admin')d.trainerId=v('at');
+   if(await save(()=>store.upd('appts',id,d),'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))apptSheet(id)}
+  else{const cid=v('ac');if(!cid){toast('Choose a client');return}const tid=v('at'),n=+v('ar')||1;let ok=true;
+   for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,note:''}));
+   if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');close()}}}
+ if(f.id==='lF'){const o=f.dataset.o,aid=f.dataset.a,cid=f.dataset.c;const prog={chair:v('pc'),bal:v('pb'),tug:v('pt')};const hasP=Object.values(prog).some(x=>x!=='');
+  const d={outcome:o,note:v('ln'),prog:hasP?prog:null,loggedAt:Date.now(),loggedBy:S.me||''};
+  const ok=aid?await save(()=>store.upd('appts',aid,d))
+   :await save(()=>store.add('appts',{clientId:cid,trainerId:mode()==='admin'?(byId(S.clients,cid)?.trainerId||''):myT(),date:today(),time:nowHM(),dur:60,cancelled:false,...d}));
+  if(ok){await log(`Logged ${OUT[o][0]} for ${cName(cid)}`);toast(OUT[o][0]+' logged');derive();balanceSheet(cid)}}
+ if(f.id==='tF'){const email=v('te').toLowerCase();const d={name:v('tn'),phone:v('tp'),email,pay:v('tr')===''?null:+v('tr')};if(!d.name)return;
+  const id=f.dataset.id,old=id?byId(S.trainers,id):null;
+  if(email===ADMIN){toast('That email is the admin account. Use a different one for the trainer.');return}
+  if(await save(async()=>{let tid=id;if(id)await store.upd('trainers',id,d);else tid=(await store.add('trainers',d)).id;
+    if(old?.email&&old.email!==email)await store.del('staff',old.email);
+    if(email)await store.set('staff/'+email,{trainerId:tid,name:d.name})},'Trainer saved',`${id?'Updated':'Added'} trainer ${d.name}${email?' ('+email+')':''}`))close()}
+ if(f.id==='setF'){const d={low:+v('sLow')||0,inactive:+v('sIn')||21,pile:+v('sPile')||2,sign:v('sSign')};await save(()=>store.set('settings/main',d),'Settings saved','Changed alert settings')}
+});
+
+/* ---------- export ---------- */
+async function doExport(x){
+ const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const csv=rows=>rows.map(r=>r.map(q).join(',')).join('\n');
+ let rows,name;
+ if(x==='clients'){rows=[['Client','Status','Phone','Email','Address','Primary trainer','Sessions bought','Used','Left','Last session','Goals','Health flags','Notes']].concat(S.clients.map(c=>{const cr=S.cred[c.id];return[c.name,c.status||'active',c.phone,c.email,c.address,tName(c.trainerId),cr.total,cr.used,cr.left,cr.last||'',c.goals,c.health,c.notes]}));name='mfs-clients'}
+ else if(x==='packages'){rows=[['Client','Sessions','Purchased','Closed','Note']].concat(S.packages.map(p=>[cName(p.clientId),p.sessions,p.date,p.closed?'yes':'',p.note]));name='mfs-packages'}
+ else{const l=S.appts.filter(a=>x==='allsessions'||(a.date>=S.rFrom&&a.date<=S.rTo)).sort(sortA);
+  rows=[['Date','Time','Minutes','Client','Trainer','Result','Note','Chair stand','Balance','Up and Go']].concat(l.map(a=>[a.date,a.time,a.dur||60,cName(a.clientId),tName(a.trainerId),a.cancelled?'Cancelled':OUT[a.outcome]?.[0]||'Not logged',a.note,a.prog?.chair,a.prog?.bal,a.prog?.tug]));name=x==='allsessions'?'mfs-all-sessions':`mfs-sessions-${S.rFrom}-to-${S.rTo}`}
+ const data=csv(rows);
+ try{const url=URL.createObjectURL(new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Downloaded '+name+'.csv');await log(`Exported ${name}.csv`)}
+ catch{open('Export',`<p class="muted" style="margin-top:0">Copy this and paste it into a blank Google Sheet.</p><textarea id="ex" style="min-height:240px;font-size:13px">${E(data)}</textarea><button class="btn pri" data-act="copyEx" style="margin-top:10px">Copy</button>`);
+ A.copyEx=()=>copy($('#ex').value,'Copied. Paste into cell A1 of a new sheet.')}
+}
+
+/* ---------- boot ---------- */
+let timer;
+function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];Object.assign(S,{trainers:[],clients:[],packages:[],appts:[],audit:[],got:{},ready:false,role:null,trainerId:null,viewAs:null,view:'today'})}
+function start(){
+ timer=setTimeout(()=>{const n=$('#loadNote');if(n)n.textContent="Still connecting. Check your connection; anything you've already loaded still works."},10000);
+ const admin=S.role==='admin';
+ const need=['trainers','clients','packages','appts','settings'].concat(admin?['audit']:[]);
+ const done=k=>{S.got[k]=true;if(need.every(n=>S.got[n])&&!S.ready){S.ready=true;clearTimeout(timer)}render()};
+ store.sub('trainers',d=>{S.trainers=d.sort((a,b)=>(a.name||'').localeCompare(b.name||''));done('trainers')});
+ store.sub('clients',d=>{S.clients=d;done('clients')});
+ store.sub('packages',d=>{S.packages=d;done('packages')});
+ store.sub('appts',d=>{S.appts=d;done('appts')});
+ if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
+ store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
+}
+getRedirectResult(auth).catch(()=>{});
+onAuthStateChanged(auth,async u=>{
+ reset();S.authUser=u;
+ if(!u){S.role='signedout';S.email='';render();return}
+ S.me=u.uid;S.email=(u.email||'').toLowerCase();
+ $('#main').innerHTML='<div class="card"><h2>Loading your data…</h2><p class="muted" id="loadNote">Connecting to the session database.</p></div>';
+ if(S.email===ADMIN&&u.emailVerified!==false)S.role='admin';
+ else{try{const s=await getDoc(doc(fdb,'staff',S.email));if(s.exists()){S.role='trainer';S.trainerId=s.data().trainerId}else S.role='none'}catch{S.role='none'}}
+ if(S.role==='none'){S.ready=true;render();return}
+ start();render();
+});
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
