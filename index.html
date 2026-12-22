@@ -39,7 +39,8 @@ header{background:var(--band);color:#fff;padding:calc(14px + env(safe-area-inset
 .brand b{display:block;font:600 18px/1.1 Outfit,sans-serif}
 .brand span{font-size:13px;opacity:.8}
 .out{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;min-height:34px}
-.who{font-size:13px;background:rgba(255,255,255,.14);border-radius:999px;padding:6px 12px;white-space:nowrap}
+header{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.who{color:#fff;border:0;cursor:pointer;min-height:34px;font-family:inherit;font-size:13px;background:rgba(255,255,255,.14);border-radius:999px;padding:6px 12px;white-space:nowrap}
 nav{display:flex;gap:4px;max-width:1180px;margin:0 auto;overflow-x:auto;scrollbar-width:none}
 nav button{flex:none;background:none;border:0;color:#fff;opacity:.75;padding:12px 14px;min-height:44px;border-bottom:3px solid transparent;cursor:pointer;font-weight:500}
 nav button[aria-current=page]{opacity:1;border-color:#7fe0d8}
@@ -49,7 +50,7 @@ nav button[aria-current=page]{opacity:1;border-color:#7fe0d8}
  <div class="top">
   <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#fff" fill-opacity=".12"/><path d="M8 28 L14 12 L20 24 L26 12 L32 28" fill="none" stroke="#7fe0d8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="31" r="2.2" fill="#fff"/></svg>
   <div class="brand"><b>Mobility Fitness Solutions</b><span id="sub">Session manager</span></div>
-  <div class="who" id="who">Connecting…</div>
+  <button class="who" id="who" data-act="account" type="button">Connecting…</button>
   <button class="out" id="outBtn" data-act="signout" hidden>Sign out</button>
  </div>
  <nav id="nav" aria-label="Sections"></nav>
@@ -487,6 +488,7 @@ const A={
  delT:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delT]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}close();await save(async()=>{await store.del('trainers',d.id);if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
  preview:d=>{S.viewAs=d.id;S.view='today';render();window.scrollTo(0,0)},
  signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked'||e?.code==='auth/operation-not-supported-in-this-environment')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user'&&e?.code!=='auth/cancelled-popup-request')toast('Sign-in failed. Try again.')}},
+ account:()=>{const m=mode();open('Your account',`<p style="margin-top:0">Signed in as <b>${E(S.email)}</b></p><p class="muted">Role: ${m==='admin'?'Admin (full access)':m==='trainer'?'Trainer, '+E(tName(myT())):'Not set up yet'}</p><div class="row"><button class="btn" data-act="signout">Sign out</button></div>`)},
  signout:async()=>{close();await signOut(auth)},
  exitPreview:()=>{S.viewAs=null;S.view='team';render()},
  export:d=>doExport(d.x)
