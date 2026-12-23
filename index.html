@@ -107,6 +107,7 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .tbar{display:flex;gap:8px;overflow-x:auto;margin:-4px 0 14px;padding-bottom:2px}
 .tbar button{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);color:inherit;border-radius:999px;padding:8px 16px;font:500 14px Inter,sans-serif;cursor:pointer;min-height:40px}
 .tbar button[aria-current]{background:var(--band);border-color:var(--band);color:#fff}
+.maplink{color:light-dark(#1f4e9a,#9cc0ff);text-decoration:none;font-weight:500}.maplink:hover{text-decoration:underline}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
 .cal{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .calh,.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
@@ -259,6 +260,9 @@ async function dismissAlerts(keys){
  await save(()=>store.set('settings/dismissed',{keys:next}),keys.length>1?'Alerts cleared':'Alert cleared');
 }
 const seenBtn=k=>`<button class="btn sm ghost" data-act="dismiss" data-k="${E(k)}" title="Mark as seen">Seen</button>`;
+const mapUrl=a=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(a);
+const mapLink=(a,empty='No address on file')=>a?`<a class="maplink" href="${mapUrl(a)}" target="_blank" rel="noopener">📍 ${E(a)}</a>`:E(empty);
+const telLink=(p,empty='No phone')=>{const t=String(p||'').replace(/[^\d+]/g,'');return t?`<a class="maplink" href="tel:${E(t)}">${E(p)}</a>`:E(empty)};
 const leftTag=id=>{const l=S.cred[id]?.left??0;const c=l<=0?'bad':l<=S.settings.low?'warn':'ok';const txt=l<0?`Owes ${-l}`:l===1?'1 left':`${l} left`;return `<span class="left ${c}">${txt}</span>`};
 
 /* ---------- roles ---------- */
@@ -303,7 +307,7 @@ function apptRow(a,opts={}){
  const btns=!a.outcome&&!a.cancelled?`<div class="outs"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`:'';
  return `<div class="appt"><div class="time">${fTime(a.time)}<small>${+a.dur||60} min</small>${opts.date?`<small>${fDate(a.date)}</small>`:''}</div>
  <div><div class="row"><button class="who2" data-act="client" data-id="${E(a.clientId)}">${E(c.name||'Unknown client')}</button>${leftTag(a.clientId)}${status}<span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Details</button></div>
- <div class="meta">${admin?E(tName(a.trainerId))+' · ':''}${E(c.address||'No address on file')}</div>
+ <div class="meta">${admin?E(tName(a.trainerId))+' · ':''}${mapLink(c.address)}</div>
  ${a.note?`<div class="meta">“${E(a.note)}”</div>`:''}${btns}</div></div>`;
 }
 
@@ -463,7 +467,7 @@ function clientSheet(id){
  const info=[['Phone',c.phone],['Email',c.email],['Address',c.address],['Primary trainer',tName(c.trainerId)],['Status',(c.status||'active')]].concat(admin?[['Client app',(c.access||[]).length?(c.access||[]).join(', '):'Off (add their Google email in Edit)']]:[]);
  open(c.name,`<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:${cr.left<=0?'var(--red)':cr.left<=S.settings.low?'var(--amber)':'var(--sea)'}">${cr.left}</b><span>sessions left</span></div><div class="kpi"><b>${cr.used}</b><span>used</span></div><div class="kpi"><b>${cr.total}</b><span>bought</span></div></div>
  <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="quick" data-id="${id}">Log a session</button><button class="btn" data-act="balance" data-id="${id}">Send balance</button>${!admin?`<button class="btn" data-act="bookNext" data-id="${id}">Book next</button>`:''}${admin?`<button class="btn" data-act="newAppt" data-c="${id}">Schedule</button><button class="btn" data-act="editClient" data-id="${id}">Edit</button><button class="btn ghost" data-act="clientPreview" data-id="${id}">Preview client app</button>`:''}</div>
- ${info.map(([l,v])=>`<div class="row small" style="padding:4px 0"><span class="muted" style="width:120px">${l}</span><span style="flex:1">${E(v||'—')}</span></div>`).join('')}
+ ${info.map(([l,v])=>`<div class="row small" style="padding:4px 0"><span class="muted" style="width:120px">${l}</span><span style="flex:1">${l==='Address'&&v?mapLink(v):l==='Phone'&&v?telLink(v):E(v||'—')}</span></div>`).join('')}
  ${c.health?`<div class="sec">Health flags</div><div class="msg" style="background:var(--redBg)">${E(c.health)}</div>`:''}
  ${c.goals?`<div class="sec">Goals</div><div class="msg">${E(c.goals)}</div>`:''}
  ${c.notes?`<div class="sec">Notes</div><div class="msg">${E(c.notes)}</div>`:''}
@@ -506,7 +510,7 @@ function apptForm(a={},cid,def={}){
 
 function apptSheet(id){
  const a=byId(S.appts,id);if(!a)return;const admin=mode()==='admin',c=byId(S.clients,a.clientId)||{};
- open(c.name||'Appointment',`<p style="margin-top:0"><b>${fDate(a.date,{weekday:'long',month:'long',day:'numeric'})}</b> at ${fTime(a.time)} · ${+a.dur||60} min<br><span class="muted">${E(tName(a.trainerId))} · ${E(c.address||'No address')} · ${E(c.phone||'No phone')}</span></p>
+ open(c.name||'Appointment',`<p style="margin-top:0"><b>${fDate(a.date,{weekday:'long',month:'long',day:'numeric'})}</b> at ${fTime(a.time)} · ${+a.dur||60} min<br><span class="muted">${E(tName(a.trainerId))} · ${mapLink(c.address,'No address')} · ${telLink(c.phone)}</span></p>
  ${c.health?`<div class="msg" style="background:var(--redBg);margin-bottom:12px"><b>Health flags:</b> ${E(c.health)}</div>`:''}
  ${a.outcome?`<p>${chip(a.outcome)} logged${a.note?`: “${E(a.note)}”`:''}</p>`:a.cancelled?'<p><span class="chip neutral">Cancelled</span></p>':`<div class="outs" style="max-width:none;margin-bottom:14px"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`}
  <div class="row">${!a.outcome&&!a.cancelled?`<button class="btn" data-act="resched" data-id="${a.id}">Reschedule</button>`:''}${a.outcome?`<button class="btn" data-act="balance" data-id="${a.clientId}">Send balance</button>`:''}${a.outcome&&(admin||a.trainerId===myT())?`<button class="btn ghost" data-act="undo" data-id="${a.id}">Undo log</button>`:''}${admin&&!a.outcome&&!a.cancelled?`<button class="btn ghost danger" data-act="cancelA" data-id="${a.id}">Cancel appointment</button>`:''}${admin?`<button class="btn ghost danger" data-act="delA" data-id="${a.id}">Delete</button>`:''}<button class="btn ghost" data-act="client" data-id="${a.clientId}">Client profile</button></div>`);
