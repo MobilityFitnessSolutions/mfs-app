@@ -288,7 +288,7 @@ V.today=()=>{
  const overdue=myAppts().filter(a=>a.date<t&&!a.outcome&&!a.cancelled).sort(sortA);
  const done=list.filter(a=>a.outcome).length;
  const head=`<div class="head"><div><h1>${m==='admin'?'Today':'My day'}</h1><p>${fDate(t,{weekday:'long',month:'long',day:'numeric'})}</p></div>
- <div class="row">${m==='admin'?'<button class="btn" data-act="newClient">New client</button><button class="btn pri" data-act="newAppt">New appointment</button>':'<button class="btn pri" data-act="quickPick">Log a session</button>'}</div></div>`;
+ <div class="row">${m==='admin'?'<button class="btn" data-act="newClient">New client</button><button class="btn pri" data-act="newAppt">New appointment</button>':'<button class="btn" data-act="newAppt">Book a session</button><button class="btn pri" data-act="quickPick">Log a session</button>'}</div></div>`;
  const k=m==='admin'?S.alerts:null;
  const kpis=`<div class="kpis"><div class="kpi"><b>${list.length}</b><span>sessions today</span></div><div class="kpi go"><b>${done}</b><span>logged</span></div><div class="kpi ${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length?'hot':''}"><b>${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length}</b><span>waiting to be logged</span></div>${k?`<div class="kpi ${k.low.length?'hot':''}"><b>${k.low.length}</b><span>packages running low</span></div>`:''}</div>`;
  const sched=list.length?list.map(a=>apptRow(a)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
@@ -308,7 +308,7 @@ V.schedule=()=>{
  let ap=myAppts().filter(a=>a.date>=ws&&a.date<=days[6]);
  if(m==='admin'&&S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
  const head=`<div class="head"><div><h1>${m==='admin'?'Schedule':'My week'}</h1><p>${fDate(ws,{month:'long',day:'numeric'})} to ${fDate(days[6],{month:'long',day:'numeric'})}</p></div>
- <div class="row"><button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>${m==='admin'?`<select id="tf" aria-label="Filter by trainer" style="width:auto"><option value="">All trainers</option>${S.trainers.map(x=>`<option value="${x.id}" ${S.tf===x.id?'selected':''}>${E(x.name)}</option>`).join('')}</select><button class="btn pri" data-act="newAppt">New appointment</button>`:''}</div></div>`;
+ <div class="row"><button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>${m==='admin'?`<select id="tf" aria-label="Filter by trainer" style="width:auto"><option value="">All trainers</option>${S.trainers.map(x=>`<option value="${x.id}" ${S.tf===x.id?'selected':''}>${E(x.name)}</option>`).join('')}</select><button class="btn pri" data-act="newAppt">New appointment</button>`:`<button class="btn pri" data-act="newAppt">Book a session</button>`}</div></div>`;
  const body=days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="day ${d===t?'is-today':''}"><h3>${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small></h3><div class="card">${l.length?l.map(a=>apptRow(a)).join(''):'<p class="muted small" style="margin:0">No sessions</p>'}</div></div>`}).join('');
  return head+body;
 };
@@ -408,7 +408,7 @@ function clientSheet(id){
   return `<div class="al" style="display:block"><div class="row"><b>${E(p.sessions)} sessions</b><span class="muted small">bought ${fDate(p.date)}</span><span class="sp"></span>${p.closed?'<span class="chip neutral">Closed</span>':`<span class="small">${used} used · ${(+p.sessions||0)-used} left</span>`}${admin&&!p.closed?`<button class="btn sm ghost danger" data-act="closePkg" data-id="${p.id}">Close</button>`:''}</div>${p.closed?'':`<div class="bar"><i style="width:${pct}%"></i></div>`}${p.note?`<div class="meta">${E(p.note)}</div>`:''}</div>`}).join('');
  const info=[['Phone',c.phone],['Email',c.email],['Address',c.address],['Primary trainer',tName(c.trainerId)],['Status',(c.status||'active')]].concat(admin?[['Client app',(c.access||[]).length?(c.access||[]).join(', '):'Off (add their Google email in Edit)']]:[]);
  open(c.name,`<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:${cr.left<=0?'var(--red)':cr.left<=S.settings.low?'var(--amber)':'var(--sea)'}">${cr.left}</b><span>sessions left</span></div><div class="kpi"><b>${cr.used}</b><span>used</span></div><div class="kpi"><b>${cr.total}</b><span>bought</span></div></div>
- <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="quick" data-id="${id}">Log a session</button><button class="btn" data-act="balance" data-id="${id}">Send balance</button>${admin?`<button class="btn" data-act="newAppt" data-c="${id}">Schedule</button><button class="btn" data-act="editClient" data-id="${id}">Edit</button><button class="btn ghost" data-act="clientPreview" data-id="${id}">Preview client app</button>`:''}</div>
+ <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="quick" data-id="${id}">Log a session</button><button class="btn" data-act="balance" data-id="${id}">Send balance</button>${!admin?`<button class="btn" data-act="bookNext" data-id="${id}">Book next</button>`:''}${admin?`<button class="btn" data-act="newAppt" data-c="${id}">Schedule</button><button class="btn" data-act="editClient" data-id="${id}">Edit</button><button class="btn ghost" data-act="clientPreview" data-id="${id}">Preview client app</button>`:''}</div>
  ${info.map(([l,v])=>`<div class="row small" style="padding:4px 0"><span class="muted" style="width:120px">${l}</span><span style="flex:1">${E(v||'—')}</span></div>`).join('')}
  ${c.health?`<div class="sec">Health flags</div><div class="msg" style="background:var(--redBg)">${E(c.health)}</div>`:''}
  ${c.goals?`<div class="sec">Goals</div><div class="msg">${E(c.goals)}</div>`:''}
@@ -438,13 +438,15 @@ function pkgForm(cid){open('Add package',`<form id="pF" data-c="${cid}"><p class
  <div class="f2"><div class="field"><label for="ps">Sessions</label><input id="ps" type="number" min="1" required value="10"></div><div class="field"><label for="pd">Purchased on</label><input id="pd" type="date" value="${today()}"></div></div>
  <div class="field"><label for="pn">Note</label><input id="pn" placeholder="Optional, e.g. paid by check"></div><button class="btn pri" type="submit">Add package</button></form>`)}
 
-function apptForm(a={},cid){
+function apptForm(a={},cid,def={}){
  const admin=mode()==='admin',c=byId(S.clients,a.clientId||cid);
+ const trainerNew=!admin&&!a.id;
+ const myList=[...myClients()].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name));
  const repeat=!a.id?`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,12].map(n=>`<option value="${n}">${n===1?'Just once':n+' weeks'}</option>`).join('')}</select></div>`:'';
  open(a.id?'Reschedule':'New appointment',`<form id="aF" data-id="${a.id||''}">
  ${admin?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt([...S.clients].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),a.clientId||cid,'Choose a client')}</select></div>
- <div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>`:`<p style="margin-top:0"><b>${E(c?.name)}</b></p>`}
- <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||60}"></div>${repeat}</div>
+ <div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>`:trainerNew?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(myList,cid,'Choose a client')}</select></div>`:`<p style="margin-top:0"><b>${E(c?.name)}</b></p>`}
+ <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||def.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||def.dur||60}"></div>${repeat}</div>
  <button class="btn pri" type="submit">${a.id?'Save new time':'Add to schedule'}</button></form>`);
 }
 
@@ -470,6 +472,11 @@ function logForm(o,aid,cid){
 function quickPick(){const cl=myClients().filter(c=>(c.status||'active')==='active').sort((a,b)=>a.name.localeCompare(b.name));
  open('Log a session',cl.length?`<p class="muted" style="margin-top:0">For a session that wasn't on the schedule.</p><div class="list">${cl.map(c=>`<button class="li" data-act="quick" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')}</div>`:'<p class="muted">No clients assigned to you yet.</p>')}
 
+function bookNext(cid){
+ const past=S.appts.filter(a=>a.clientId===cid&&!a.cancelled&&(a.outcome||isPast(a))).sort(sortA);
+ const last=past[past.length-1];let date=addDays(today(),7);if(last){date=addDays(last.date,7);while(date<=today())date=addDays(date,7)}
+ apptForm({},cid,{date,time:last?.time,dur:last?.dur});
+}
 function balanceSheet(cid){
  const c=byId(S.clients,cid);if(!c)return;const l=S.cred[cid].left,n=greet(c.name);
  const sign=mode()==='trainer'?greet(tName(myT())):S.settings.sign||'';
@@ -479,7 +486,7 @@ function balanceSheet(cid){
   :`Hi ${n}, thanks for today's session! Your package is used up, and we're ${-l} session${-l>1?'s':''} past it. Let me know when you'd like to renew and I'll get you set up.`;
  const msg=body+(sign?`\n– ${sign}`:'');
  const tel=String(c.phone||'').replace(/[^\d+]/g,'');
- open('Send balance',`<p class="muted" style="margin-top:0">To ${E(c.name)}${c.phone?' · '+E(c.phone):''}${c.email?' · '+E(c.email):''}</p>
+ open('Send balance',`<div class="row" style="margin-bottom:12px"><button class="btn" data-act="bookNext" data-id="${cid}">Book next session</button></div><p class="muted" style="margin-top:0">To ${E(c.name)}${c.phone?' · '+E(c.phone):''}${c.email?' · '+E(c.email):''}</p>
  <div class="field"><label for="bm">Message</label><textarea id="bm" style="min-height:130px">${E(msg)}</textarea></div>
  <div class="row"><button class="btn pri" data-act="copyMsg">Copy message</button>${tel?`<a class="btn" href="sms:${E(tel)}?&body=${encodeURIComponent(msg)}">Open in Messages</a>`:''}${c.email?`<a class="btn" href="mailto:${E(c.email)}?subject=${encodeURIComponent('Your sessions')}&body=${encodeURIComponent(msg)}">Open in email</a>`:''}</div>
  <p class="muted small">If a button doesn't open your app, copy the message and paste it into a text.</p>`);
@@ -507,6 +514,7 @@ const A={
  addPkg:d=>pkgForm(d.id),
  closePkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:true}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
  newAppt:d=>apptForm({},d.c),
+ bookNext:d=>bookNext(d.id),
  appt:d=>apptSheet(d.id),
  resched:d=>apptForm(byId(S.appts,d.id)),
  cancelA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.upd('appts',d.id,{cancelled:true}),'Appointment cancelled',`Cancelled ${cName(a.clientId)} on ${fDate(a.date)} ${fTime(a.time)}`)},
@@ -557,7 +565,7 @@ document.addEventListener('submit',async e=>{
  if(f.id==='aF'){const id=f.dataset.id,date=v('ad'),time=v('ah'),dur=+v('al')||60;
   if(id){const a=byId(S.appts,id);const d={date,time,dur};if(mode()==='admin')d.trainerId=v('at');
    if(await save(()=>store.upd('appts',id,d),'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))apptSheet(id)}
-  else{const cid=v('ac');if(!cid){toast('Choose a client');return}const tid=v('at'),n=+v('ar')||1;let ok=true;
+  else{const cid=v('ac');if(!cid){toast('Choose a client');return}const tid=mode()==='admin'?v('at'):myT(),n=+v('ar')||1;let ok=true;
    for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,note:''}));
    if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');close()}}}
  if(f.id==='lF'){const o=f.dataset.o,aid=f.dataset.a,cid=f.dataset.c;const prog={chair:v('pc'),bal:v('pb'),tug:v('pt')};const hasP=Object.values(prog).some(x=>x!=='');
