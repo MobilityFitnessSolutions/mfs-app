@@ -278,6 +278,7 @@ function myAppts(){return mode()==='admin'?S.appts:S.appts.filter(a=>a.trainerId
 
 /* ---------- render ---------- */
 function render(){
+ if(sheet?.open&&S.sheetKind?.startsWith('client:'))setTimeout(()=>{if(sheet.open&&S.sheetKind?.startsWith('client:'))clientSheet(S.sheetKind.slice(7))},0);
  const m=mode();
  const nav=NAV[m]||[];
  if(!nav.find(n=>n[0]===S.view))S.view='today';
@@ -452,12 +453,12 @@ V.activity=()=>`<div class="head"><div><h1>Activity</h1><p>Every change, who mad
 
 /* ---------- sheets ---------- */
 const sheet=$('#sheet');
-function open(title,html){$('#shTitle').textContent=title;$('#shBody').innerHTML=html;if(!sheet.open)sheet.showModal();$('#shBody').scrollTop=0}
+function open(title,html,kind){const b=$('#shBody'),keep=kind&&kind===S.sheetKind&&sheet.open?b.scrollTop:0;S.sheetKind=kind||null;$('#shTitle').textContent=title;b.innerHTML=html;if(!sheet.open)sheet.showModal();b.scrollTop=keep}
 function close(){if(sheet.open)sheet.close()}
 const opt=(arr,sel,blank)=>(blank?`<option value="">${blank}</option>`:'')+arr.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${E(x.name)}</option>`).join('');
 
 function clientSheet(id){
- const c=byId(S.clients,id);if(!c)return;const admin=mode()==='admin',cr=S.cred[id];
+ const c=byId(S.clients,id);if(!c)return;derive();const admin=mode()==='admin',cr=S.cred[id];
  const hist=S.appts.filter(a=>a.clientId===id&&(a.outcome||a.cancelled)).sort(sortA).reverse();
  const up=S.appts.filter(a=>a.clientId===id&&!a.outcome&&!a.cancelled&&a.date>=today()).sort(sortA);
  const prog=S.appts.filter(a=>a.clientId===id&&a.prog).sort(sortA);
@@ -478,7 +479,7 @@ function clientSheet(id){
  ${up.length?`<div class="sec">Upcoming</div>${up.slice(0,5).map(a=>`<div class="al"><span>${fDate(a.date)} · ${fTime(a.time)}</span><span class="muted small">${E(tName(a.trainerId))}</span><span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Open</button></div>`).join('')}`:''}
  ${progRows?`<div class="sec">Progress: first test vs. latest</div><div class="scroll"><table><thead><tr><th>Test</th><th class="n">First</th><th class="n">Latest</th><th class="n">Change</th></tr></thead><tbody>${progRows}</tbody></table></div>`:''}
  <div class="sec">History</div>${hist.slice(0,30).map(a=>`<div class="al"><span>${fDate(a.date)}</span>${a.cancelled?'<span class="chip neutral">Cancelled</span>':chip(a.outcome)}<span class="muted small">${E(tName(a.trainerId))}</span>${a.note?`<span class="meta" style="flex-basis:100%">“${E(a.note)}”</span>`:''}</div>`).join('')||'<p class="muted small">No sessions logged yet.</p>'}
- ${admin?`<div class="sec">Danger zone</div><button class="btn sm danger" data-act="delClient" data-id="${id}">Delete client</button>`:''}`);
+ ${admin?`<div class="sec">Danger zone</div><button class="btn sm danger" data-act="delClient" data-id="${id}">Delete client</button>`:''}`,'client:'+id);
 }
 
 function clientForm(c={}){
@@ -718,6 +719,51 @@ function start(){
  if(admin)store.subDoc('settings/dismissed',d=>{S.dismissed=d?.keys||{};render()});
  if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
+}
+function mergeAppts(){const seen=new Set(),out=[];for(const a of [...S.apptRaw,...S.older]){if(seen.has(a.id))continue;seen.add(a.id);const n=S.noteMap[a.id];out.push(n?{...a,note:n.note??a.note??'',prog:n.prog??a.prog??null}:a)}S.appts=out}
+function mergeTrainers(){S.trainers=S.trainersRaw.map(t=>{const p=S.payMap[t.id];return p&&p.pay!==undefined?{...t,pay:p.pay}:t}).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}
+// Give a client a new access team and copy it onto all their records.
+async function setTeam(cid,team){
+ const c=byId(S.clients,cid);if(c&&JSON.stringify([...(c.team||[])].sort())===JSON.stringify([...team].sort()))return;
+ await store.upd('clients',cid,{team});
+ for(const col of ['appts','packages','apptNotes']){
+  const snap=await getDocs(query(collection(fdb,col),where('clientId','==',cid)));
+  let b=writeBatch(fdb),n=0;
+  for(const d of snap.docs){if(JSON.stringify(d.data().team||[])!==JSON.stringify(team)){b.update(d.ref,{team});if(++n%400===0){await b.commit();b=writeBatch(fdb)}}}
+  if(n%400)await b.commit();
+ }
+}
+// Housekeeping by the admin's app: access teams, private notes, pay, closed packages, history summary.
+let housekept=false;
+async function housekeeping(){
+ if(housekept||S.role!=='admin'||!S.fresh.appts)return;housekept=true;
+ try{
+  for(const c of S.clients){const want=uniq([...teamOf(c),...S.apptRaw.filter(a=>a.clientId===c.id).map(a=>a.trainerId)]);
+   const key=JSON.stringify(want),off=JSON.stringify(c.team||[])!==key||[...S.apptRaw,...S.packages,...Object.values(S.noteMap)].some(x=>x.clientId===c.id&&JSON.stringify(x.team||[])!==key);
+   if(off)await forceTeam(c.id,want).catch(e=>console.warn('team',e))}
+  for(const a of S.apptRaw){if(a.note===undefined&&a.prog===undefined)continue;const c=byId(S.clients,a.clientId);
+   if((a.note||a.prog)&&!S.noteMap[a.id])await store.set('apptNotes/'+a.id,{note:a.note||'',prog:a.prog||null,clientId:a.clientId,trainerId:a.trainerId||'',date:a.date,team:teamOf(c)});
+   await store.upd('appts',a.id,{note:deleteField(),prog:deleteField()});}
+  for(const t of S.trainersRaw){if(t.pay===undefined)continue;if(!S.payMap[t.id])await store.set('trainerPay/'+t.id,{pay:t.pay});await store.upd('trainers',t.id,{pay:deleteField()})}
+  for(const p of S.packages){if(!p.closed||p.forfeit!=null)continue;const R=S.rollup;
+   const f=remainingIn(p.id,S.packages.filter(x=>x.clientId===p.clientId).map(x=>x.id===p.id?{...x,closed:false}:x),S.appts.filter(a=>a.clientId===p.clientId),{before:R.before,rolled:R.used?.[p.clientId]||0});
+   await store.upd('packages',p.id,{forfeit:Math.max(0,f),closedAt:today()})}
+  await advanceRollup();
+ }catch(e){console.warn('housekeeping',e)}
+}
+async function forceTeam(cid,team){await store.upd('clients',cid,{team});
+ for(const col of ['appts','packages','apptNotes']){const snap=await getDocs(query(collection(fdb,col),where('clientId','==',cid)));let b=writeBatch(fdb),n=0;
+  for(const d of snap.docs){if(JSON.stringify(d.data().team||[])!==JSON.stringify(team)){b.update(d.ref,{team});if(++n%400===0){await b.commit();b=writeBatch(fdb)}}}if(n%400)await b.commit()}}
+// Keep about 6 months of appointments live; older ones are summarised per client.
+async function advanceRollup(){
+ const d=parse(today());d.setDate(1);d.setMonth(d.getMonth()-6);const target=ymd(d);
+ if((S.rollup.before||'')>=target)return;
+ const R=S.rollup,used={...(R.used||{})},last={...(R.last||{})};
+ for(const a of S.apptRaw){if(!(a.date>=(R.before||'')&&a.date<target))continue;
+  if(['completed','late','noshow'].includes(a.outcome))used[a.clientId]=(used[a.clientId]||0)+1;
+  if(a.outcome==='completed'&&(!last[a.clientId]||a.date>last[a.clientId]))last[a.clientId]=a.date}
+ const ref=doc(fdb,'settings','rollup');
+ await runTransaction(fdb,async tx=>{const cur=await tx.get(ref);if(cur.exists()&&(cur.data().before||'')!==(R.before||''))throw new Error('rollup moved');tx.set(ref,{before:target,used,last,at:Date.now()})});
 }
 // Load older history (admin) for one client or a date range.
 async function loadOlder(opts){

@@ -105,3 +105,15 @@ test('nobody can grant themselves access', async () => {
   await assertFails(setDoc(doc(as(JOHNNY), 'clientAccess', OTHER), { clientId: 'c1' }));
   await assertFails(getDoc(doc(as(OTHER), 'clients', 'c1')));
 });
+test('trainer can reschedule own appointment and undo a log with its notes', async () => {
+  const db = as(JOHNNY);
+  await assertSucceeds(updateDoc(doc(db, 'appts', 'a3'), { date: '2027-01-06', time: '10:30', dur: 45 }));
+  await assertSucceeds(updateDoc(doc(db, 'appts', 'a3'), { outcome: null }));
+  await assertSucceeds(deleteDoc(doc(db, 'apptNotes', 'a3')));
+  await assertFails(updateDoc(doc(as(SAM), 'appts', 'a1'), { date: '2027-02-01' }));
+});
+test('client app can read trainer first names; strangers cannot', async () => {
+  await env.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(), 'pub', 'trainers'), { names: { tJ: 'Johnny' } }));
+  await assertSucceeds(getDoc(doc(as(CLIENT), 'pub', 'trainers')));
+  await assertFails(getDoc(doc(as(OTHER), 'pub', 'trainers')));
+});
