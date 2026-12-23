@@ -97,7 +97,8 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .who2{font-weight:600;font-size:17px;cursor:pointer;background:none;border:0;padding:0;text-align:left}
 .meta{color:var(--mut);font-size:14px;margin-top:2px}
 .outs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;max-width:460px}
-.outs button{min-height:46px;border-radius:12px;border:1.5px solid;background:none;font-weight:600;cursor:pointer;font-size:15px}
+.appt>.outs{grid-column:1/-1;max-width:none;margin-top:0}
+.outs button{min-height:48px;border-radius:12px;border:1.5px solid;background:none;font-weight:600;cursor:pointer;font-size:15px;padding:6px 4px;line-height:1.15;overflow-wrap:anywhere;hyphens:auto}
 .outs .o1{color:var(--sea);border-color:var(--sea)}.outs .o2{color:var(--amber);border-color:var(--amber)}.outs .o3{color:var(--red);border-color:var(--red)}
 .outs button:hover{background:var(--soft)}
 .day{margin-bottom:18px}
@@ -319,7 +320,7 @@ function apptRow(a,opts={}){
  return `<div class="appt"><div class="time">${fTime(a.time)}<small>${+a.dur||60} min</small>${opts.date?`<small>${fDate(a.date)}</small>`:''}</div>
  <div><div class="row"><button class="who2" data-act="client" data-id="${E(a.clientId)}">${E(c.name||'Unknown client')}</button>${leftTag(a.clientId)}${status}<span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Details</button></div>
  <div class="meta">${admin?E(tName(a.trainerId))+' · ':''}${mapLink(c.address)}</div>
- ${a.note?`<div class="meta">“${E(a.note)}”</div>`:''}${btns}</div></div>`;
+ ${a.note?`<div class="meta">“${E(a.note)}”</div>`:''}</div>${btns}</div>`;
 }
 
 const V={};
