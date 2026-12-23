@@ -299,7 +299,11 @@ function render(){
 const alertCount=()=>{if(!S.alerts)return 0;const x=S.alerts;return x.low.length+x.unlogged.length+x.inactive.length+x.pile.length};
 
 function noAccess(){return `<div class="card empty"><h2>This account isn't set up yet</h2><p>You're signed in as <b>${E(S.email)}</b>. Ask Mobility Fitness Solutions to add this email to your profile, then reopen the app.</p><button class="btn" data-act="signout">Sign in with a different account</button></div>`}
-function signIn(){return `<div class="card empty" style="max-width:520px;margin:6vh auto 0"><h2>Welcome to MFS</h2><p>Sign in with the Google account your trainer profile uses.</p><button class="btn pri" data-act="signin" style="min-width:240px">Sign in with Google</button><p class="muted small" style="margin-top:18px">On a phone, add this page to your home screen for the app experience: Share, then Add to Home Screen (iPhone), or the menu, then Install app (Android).</p></div>`}
+const inApp=()=>/FBAN|FBAV|Instagram|Line\/|Snapchat|LinkedInApp|GSA\/|; wv\)|Twitter/i.test(navigator.userAgent||'');
+function signIn(){
+ const help=`<div class="msg" style="text-align:left;margin-top:16px;background:var(--amberBg)"><b>Sign-in can't open here.</b> Copy this link, then open <b>Safari</b> (iPhone) or <b>Chrome</b> (Android), paste it in the address bar and sign in there:<div style="margin-top:8px;word-break:break-all;font-weight:600">${E(location.href.split('#')[0].split('?')[0])}</div><button class="btn sm" data-act="copyLink" style="margin-top:8px">Copy link</button></div>`;
+ const err=S.signinErr==='blocked'?`<p class="small" style="margin-top:14px;color:var(--red)">Your browser blocked the Google sign-in window. Allow pop-ups for this site, or open the link in Safari or Chrome.</p>`:S.signinErr?help:'';
+ return `<div class="card empty" style="max-width:520px;margin:6vh auto 0"><h2>Welcome to MFS</h2><p>Sign in with the Google account your profile uses.</p><button class="btn pri" data-act="signin" style="min-width:240px">Sign in with Google</button>${inApp()&&!S.signinErr?help:err}<p class="muted small" style="margin-top:18px">On a phone, add this page to your home screen for the app experience: Share, then Add to Home Screen (iPhone), or the menu, then Install app (Android).</p></div>`}
 
 function apptRow(a,opts={}){
  const c=byId(S.clients,a.clientId)||{};const admin=mode()==='admin';
@@ -620,8 +624,12 @@ const A={
  trainer:d=>trainerForm(d.id?byId(S.trainers,d.id):{}),
  delT:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delT]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}close();await save(async()=>{await store.del('trainers',d.id);await store.del('trainerPay',d.id).catch(()=>{});if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
  preview:d=>{S.viewAs=d.id;S.view='today';render();window.scrollTo(0,0)},
- signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked'||e?.code==='auth/operation-not-supported-in-this-environment')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user'&&e?.code!=='auth/cancelled-popup-request')toast('Sign-in failed. Try again.')}},
+ signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});
+  try{await signInWithPopup(auth,p)}catch(e){const c=e?.code||'';
+   if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')return;
+   S.signinErr=c==='auth/popup-blocked'?'blocked':c==='auth/operation-not-supported-in-this-environment'||c==='auth/web-storage-unsupported'?'browser':'other';render()}},
  account:()=>{const m=mode();open('Your account',`<p style="margin-top:0">Signed in as <b>${E(S.email)}</b></p><p class="muted">Role: ${m==='admin'?'Admin (full access)':m==='trainer'?'Trainer, '+E(tName(myT())):m==='client'?'Client':'Not set up yet'}</p><div class="row"><button class="btn" data-act="signout">Sign out</button></div>`)},
+ copyLink:()=>{const u=location.href.split('#')[0].split('?')[0];(navigator.clipboard?.writeText(u)||Promise.reject()).then(()=>toast('Link copied. Paste it into Safari or Chrome.'),()=>toast('Press and hold the link to copy it.'))},
  signout:async()=>{close();await signOut(auth)},
  dismiss:d=>dismissAlerts([d.k]),
  dismissAll:d=>dismissAlerts(d.k.split('|').filter(Boolean)),

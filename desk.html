@@ -462,7 +462,7 @@ const A={
   S.panel=null;await save(async()=>{await store.del('clients',d.id);for(const e of (c.access||[]))await store.del('clientAccess',e)},'Client deleted',`Deleted client ${c.name}`)},
  delTrainer:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delTrainer]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to remove';return}
   closeDlg();await save(async()=>{await store.del('trainers',d.id);await store.del('trainerPay',d.id).catch(()=>{});if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
- signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user')toast('Sign-in failed. Try again.')}},
+ signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){const c=e?.code||'';if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')return;toast(c==='auth/popup-blocked'?'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.':'Sign-in could not open in this browser. Try Chrome or Edge.')}},
  signout:async()=>{await signOut(auth)},
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(!f)return;e.preventDefault();if(el.dataset.busy)return;const r=f({...el.dataset});if(r&&r.then){el.dataset.busy='1';r.finally(()=>delete el.dataset.busy)}});
