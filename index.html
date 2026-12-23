@@ -104,6 +104,9 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card,#fff)}
 .seg button{border:0;background:none;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:38px;color:inherit}
 .seg button[aria-current]{background:var(--band);color:#fff}
+.tbar{display:flex;gap:8px;overflow-x:auto;margin:-4px 0 14px;padding-bottom:2px}
+.tbar button{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);color:inherit;border-radius:999px;padding:8px 16px;font:500 14px Inter,sans-serif;cursor:pointer;min-height:40px}
+.tbar button[aria-current]{background:var(--band);border-color:var(--band);color:#fff}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
 .cal{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .calh,.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
@@ -336,10 +339,10 @@ V.schedule=()=>{
  const st=a=>a.outcome==='completed'?'done':a.outcome==='late'||a.outcome==='noshow'?'miss':'';
  const chipA=a=>`<button class="ev ${st(a)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} ${fTime(a.time)}${multi?' · '+E(tName(a.trainerId)):''}">${multi?`<i style="background:${tc(a.trainerId)}"></i>`:''}<span class="evt">${E(fTime(a.time).replace(':00','').replace(' ',''))}</span> ${E(first(cName(a.clientId)))}</button>`;
  const tabs=`<div class="seg">${[['month','Month'],['week','Week'],['list','List']].map(([k,l])=>`<button data-act="calView" data-v="${k}" ${view===k?'aria-current="page"':''}>${l}</button>`).join('')}</div>`;
- const trainerSel=m==='admin'?`<select id="tf" aria-label="Filter by trainer" style="width:auto"><option value="">All trainers</option>${S.trainers.map(x=>`<option value="${x.id}" ${S.tf===x.id?'selected':''}>${E(x.name)}</option>`).join('')}</select>`:'';
+ const trainerSel='';
  const newBtn=m==='admin'?`<button class="btn pri" data-act="newAppt">New appointment</button>`:`<button class="btn pri" data-act="newAppt">Book a session</button>`;
  const nav=`<span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn" data-act="calNav" data-d="-1" aria-label="Previous">‹</button><button class="btn" data-act="calNav" data-d="0">Today</button><button class="btn" data-act="calNav" data-d="1" aria-label="Next">›</button></span>`;
- const legend=multi?`<div class="row small muted" style="margin:-6px 0 12px;gap:14px">${S.trainers.map(x=>`<span><i class="dot" style="background:${tc(x.id)}"></i> ${E(x.name)}</span>`).join('')}</div>`:'';
+ const legend=m==='admin'&&S.trainers.length?`<div class="tbar" role="group" aria-label="Show calendar for"><button data-act="tfPick" data-id="" ${!S.tf?'aria-current="true"':''}>Everyone</button>${S.trainers.map(x=>`<button data-act="tfPick" data-id="${x.id}" ${S.tf===x.id?'aria-current="true"':''}><i class="dot" style="background:${tc(x.id)}"></i> ${E(x.name.split(/\s+/)[0])}</button>`).join('')}</div>`:'';
  let title,body;
  if(view==='month'){
   const ms=S.month||t.slice(0,8)+'01',md=parse(ms),y=md.getFullYear(),mo=md.getMonth();
@@ -572,6 +575,7 @@ const A={
  close,
  nav:d=>{S.view=d.v;close();render();window.scrollTo(0,0)},
  week:d=>{S.week=+d.d?addDays(S.week,+d.d):monday(today());render()},
+ tfPick:d=>{S.tf=d.id||'';render()},
  calView:d=>{S.cal=d.v;try{localStorage.setItem('mfsCal',d.v)}catch{}render()},
  calNav:d=>{const n=+d.d,v=S.cal||'month';if(v==='month'){const ms=S.month||today().slice(0,8)+'01';if(!n)S.month=today().slice(0,8)+'01';else{const x=parse(ms);x.setMonth(x.getMonth()+n);S.month=ymd(x)}}else S.week=n?addDays(S.week,7*n):monday(today());render()},
  calDay:d=>{S.week=monday(d.d);S.cal='list';render();setTimeout(()=>document.getElementById('d-'+d.d)?.scrollIntoView({block:'start',behavior:'smooth'}),50)},
