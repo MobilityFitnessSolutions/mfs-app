@@ -472,6 +472,23 @@ function logForm(o,aid,cid){
 function quickPick(){const cl=myClients().filter(c=>(c.status||'active')==='active').sort((a,b)=>a.name.localeCompare(b.name));
  open('Log a session',cl.length?`<p class="muted" style="margin-top:0">For a session that wasn't on the schedule.</p><div class="list">${cl.map(c=>`<button class="li" data-act="quick" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')}</div>`:'<p class="muted">No clients assigned to you yet.</p>')}
 
+function confirmSheet(cid,dates,time,tid,moved){
+ const c=byId(S.clients,cid);if(!c){close();return}
+ const n=greet(c.name),tr=greet(tName(tid)),withT=tid&&tName(tid)?` with ${tr}`:'';
+ const me=mode()==='trainer'?greet(tName(myT())):S.settings.sign||'';
+ const fd=d=>fDate(d,{weekday:'long',month:'short',day:'numeric'});
+ let body;
+ if(moved)body=`Hi ${n}, your session has been moved to ${fd(dates[0])} at ${fTime(time)}${withT}. See you then!`;
+ else if(dates.length===1)body=`Hi ${n}, you're all set for ${fd(dates[0])} at ${fTime(time)}${withT}. See you then!`;
+ else body=`Hi ${n}, you're all set for ${dates.length} sessions${withT}, ${fDate(dates[0],{weekday:'long'})}s at ${fTime(time)}:\n${dates.map(d=>'• '+fDate(d,{month:'short',day:'numeric'})).join('\n')}\nSee you then!`;
+ const msg=body+(me?`\n– ${me}`:'');
+ const tel=String(c.phone||'').replace(/[^\d+]/g,'');
+ open(moved?'Let them know':'Send a confirmation',`<p class="muted" style="margin-top:0">To ${E(c.name)}${c.phone?' · '+E(c.phone):' · no phone number on file'}</p>
+ <div class="field"><label for="bm">Message</label><textarea id="bm" style="min-height:130px">${E(msg)}</textarea></div>
+ <div class="row">${tel?`<a class="btn pri" id="smsBtn" href="sms:${E(tel)}?&body=${encodeURIComponent(msg)}">Open in Messages</a>`:''}<button class="btn ${tel?'':'pri'}" data-act="copyMsg">Copy message</button><button class="btn ghost" data-act="closeSheet">Skip</button></div>
+ <p class="muted small">Edit the message first if you like. Open in Messages starts a text you can review and send.</p>`);
+ const ta=$('#bm'),sb=$('#smsBtn');if(ta&&sb)ta.addEventListener('input',()=>{sb.href=`sms:${tel}?&body=${encodeURIComponent(ta.value)}`});
+}
 function bookNext(cid){
  const past=S.appts.filter(a=>a.clientId===cid&&!a.cancelled&&(a.outcome||isPast(a))).sort(sortA);
  const last=past[past.length-1];let date=addDays(today(),7);if(last){date=addDays(last.date,7);while(date<=today())date=addDays(date,7)}
@@ -515,6 +532,7 @@ const A={
  closePkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:true}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
  newAppt:d=>apptForm({},d.c),
  bookNext:d=>bookNext(d.id),
+ closeSheet:()=>close(),
  appt:d=>apptSheet(d.id),
  resched:d=>apptForm(byId(S.appts,d.id)),
  cancelA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.upd('appts',d.id,{cancelled:true}),'Appointment cancelled',`Cancelled ${cName(a.clientId)} on ${fDate(a.date)} ${fTime(a.time)}`)},
@@ -564,10 +582,10 @@ document.addEventListener('submit',async e=>{
  if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps');if(!(n>0))return;if(await save(()=>store.add('packages',{clientId:cid,sessions:n,date:v('pd')||today(),note:v('pn'),closed:false}),'Package added',`Loaded a ${n}-session package for ${cName(cid)}`))clientSheet(cid)}
  if(f.id==='aF'){const id=f.dataset.id,date=v('ad'),time=v('ah'),dur=+v('al')||60;
   if(id){const a=byId(S.appts,id);const d={date,time,dur};if(mode()==='admin')d.trainerId=v('at');
-   if(await save(()=>store.upd('appts',id,d),'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))apptSheet(id)}
+   if(await save(()=>store.upd('appts',id,d),'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))confirmSheet(a.clientId,[date],time,d.trainerId||a.trainerId,true)}
   else{const cid=v('ac');if(!cid){toast('Choose a client');return}const tid=mode()==='admin'?v('at'):myT(),n=+v('ar')||1;let ok=true;
    for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,note:''}));
-   if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');close()}}}
+   if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');confirmSheet(cid,[...Array(n)].map((_,i)=>addDays(date,7*i)),time,tid,false)}}}
  if(f.id==='lF'){const o=f.dataset.o,aid=f.dataset.a,cid=f.dataset.c;const prog={chair:v('pc'),bal:v('pb'),tug:v('pt')};const hasP=Object.values(prog).some(x=>x!=='');
   const d={outcome:o,note:v('ln'),prog:hasP?prog:null,loggedAt:Date.now(),loggedBy:S.me||''};
   const ok=aid?await save(()=>store.upd('appts',aid,d))
