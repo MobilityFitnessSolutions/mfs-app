@@ -219,7 +219,20 @@ function derive(){
   inactive:act.filter(c=>{const l=cred[c.id].last;return l?daysAgo(l)>st.inactive:(Date.now()-(c.created||0))/864e5>st.inactive}),
   pile:act.map(c=>({c,n:S.appts.filter(a=>a.clientId===c.id&&(a.outcome==='late'||a.outcome==='noshow')&&daysAgo(a.date)<=30&&a.date<=t).length})).filter(x=>x.n>=st.pile)
  };
+ // Dismissed alerts: each key includes the alert's current state, so it comes back if things change.
+ const ak=S.alertKey,x=S.alerts,dk=S.dismissed||{};
+ S.liveKeys=new Set([...x.unlogged.map(a=>ak.u(a)),...x.low.map(c=>ak.l(c)),...x.inactive.map(c=>ak.i(c)),...x.pile.map(p=>ak.p(p))]);
+ const before=S.liveKeys.size;
+ x.unlogged=x.unlogged.filter(a=>!dk[ak.u(a)]);x.low=x.low.filter(c=>!dk[ak.l(c)]);x.inactive=x.inactive.filter(c=>!dk[ak.i(c)]);x.pile=x.pile.filter(p=>!dk[ak.p(p)]);
+ S.hiddenAlerts=before-(x.unlogged.length+x.low.length+x.inactive.length+x.pile.length);
 }
+S.alertKey={u:a=>'u:'+a.id,l:c=>'l:'+c.id+':'+S.cred[c.id].left,i:c=>'i:'+c.id+':'+(S.cred[c.id].last||'none'),p:p=>'p:'+p.c.id+':'+p.n};
+async function dismissAlerts(keys){
+ const next={};for(const [k,v] of Object.entries(S.dismissed||{}))if(S.liveKeys.has(k))next[k]=v; // drop stale keys
+ const ts=Date.now();keys.forEach(k=>next[k]=ts);S.dismissed=next;render();
+ await save(()=>store.set('settings/dismissed',{keys:next}),keys.length>1?'Alerts cleared':'Alert cleared');
+}
+const seenBtn=k=>`<button class="btn sm ghost" data-act="dismiss" data-k="${E(k)}" title="Mark as seen">Seen</button>`;
 const leftTag=id=>{const l=S.cred[id]?.left??0;const c=l<=0?'bad':l<=S.settings.low?'warn':'ok';const txt=l<0?`Owes ${-l}`:l===1?'1 left':`${l} left`;return `<span class="left ${c}">${txt}</span>`};
 
 /* ---------- roles ---------- */
@@ -284,10 +297,10 @@ V.today=()=>{
  return head+kpis+`<div class="grid two"><div><div class="card">${sched}</div>${od}</div><div>${side}</div></div>`;
 };
 function alertMini(){const x=S.alerts,rows=[];
- x.unlogged.slice(0,3).forEach(a=>rows.push(`<div class="al"><span class="chip bad">Not logged</span><span>${E(cName(a.clientId))} · ${fDate(a.date)}</span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log</button></div>`));
- x.low.slice(0,4).forEach(c=>rows.push(`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button></div>`));
- x.pile.slice(0,2).forEach(p=>rows.push(`<div class="al"><span class="chip warn">${p.n} missed</span><span>${E(p.c.name)}</span></div>`));
- x.inactive.slice(0,2).forEach(c=>rows.push(`<div class="al"><span class="chip neutral">Quiet</span><span>${E(c.name)}</span></div>`));
+ x.unlogged.slice(0,3).forEach(a=>rows.push(`<div class="al"><span class="chip bad">Not logged</span><span>${E(cName(a.clientId))} · ${fDate(a.date)}</span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log</button>${seenBtn(S.alertKey.u(a))}</div>`));
+ x.low.slice(0,4).forEach(c=>rows.push(`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button>${seenBtn(S.alertKey.l(c))}</div>`));
+ x.pile.slice(0,2).forEach(p=>rows.push(`<div class="al"><span class="chip warn">${p.n} missed</span><span>${E(p.c.name)}</span><span class="sp"></span>${seenBtn(S.alertKey.p(p))}</div>`));
+ x.inactive.slice(0,2).forEach(c=>rows.push(`<div class="al"><span class="chip neutral">Quiet</span><span>${E(c.name)}</span><span class="sp"></span>${seenBtn(S.alertKey.i(c))}</div>`));
  return rows.join('')||'<p class="muted">All clear. No low packages, unlogged sessions or quiet clients.</p>'}
 
 V.schedule=()=>{
@@ -314,12 +327,13 @@ V.clients=()=>{
 
 V.alerts=()=>{
  const x=S.alerts,st=S.settings;
- const sec=(t,d,rows)=>`<div class="card"><h2 style="font-size:20px">${t} <span class="muted" style="font:400 15px Inter">${rows.length}</span></h2><p class="muted small" style="margin:4px 0 8px">${d}</p>${rows.join('')||'<p class="muted small">Nothing here.</p>'}</div>`;
- return `<div class="head"><div><h1>Alerts</h1><p>What needs a decision or a follow-up.</p></div></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">`+
- sec('Sessions not logged','Appointments that have ended with no result recorded.',x.unlogged.map(a=>`<div class="al"><span>${E(cName(a.clientId))}<span class="meta" style="display:block">${fDate(a.date)} ${fTime(a.time)} · ${E(tName(a.trainerId))}</span></span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log it</button></div>`))+
- sec('Packages running low',`Active clients with ${st.low} or fewer sessions left.`,x.low.map(c=>`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button><button class="btn sm" data-act="addPkg" data-id="${c.id}">Add package</button></div>`))+
- sec('Late cancels and no-shows piling up',`${st.pile} or more in the last 30 days.`,x.pile.map(p=>`<div class="al"><span class="chip warn">${p.n} in 30 days</span><span>${E(p.c.name)}</span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${p.c.id}">Open</button></div>`))+
- sec('Clients gone quiet',`No completed session in ${st.inactive}+ days.`,x.inactive.map(c=>`<div class="al"><span>${E(c.name)}<span class="meta" style="display:block">${S.cred[c.id].last?'Last session '+fDate(S.cred[c.id].last):'Never trained'}</span></span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${c.id}">Open</button></div>`))+`</div>`;
+ const ak=S.alertKey;
+ const sec=(t,d,rows,keys)=>`<div class="card"><div class="row"><h2 style="font-size:20px;margin:0">${t} <span class="muted" style="font:400 15px Inter">${rows.length}</span></h2><span class="sp"></span>${rows.length>1?`<button class="btn sm ghost" data-act="dismissAll" data-k="${E(keys.join('|'))}">Clear all</button>`:''}</div><p class="muted small" style="margin:4px 0 8px">${d}</p>${rows.join('')||'<p class="muted small">Nothing here.</p>'}</div>`;
+ return `<div class="head"><div><h1>Alerts</h1><p>What needs a decision or a follow-up. Tap Seen to clear one. It comes back only if something changes.</p></div>${S.hiddenAlerts?`<button class="btn sm ghost" data-act="undismiss">Show ${S.hiddenAlerts} cleared</button>`:''}</div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">`+
+ sec('Sessions not logged','Appointments that have ended with no result recorded.',x.unlogged.map(a=>`<div class="al"><span>${E(cName(a.clientId))}<span class="meta" style="display:block">${fDate(a.date)} ${fTime(a.time)} · ${E(tName(a.trainerId))}</span></span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Log it</button>${seenBtn(ak.u(a))}</div>`),x.unlogged.map(ak.u))+
+ sec('Packages running low',`Active clients with ${st.low} or fewer sessions left.`,x.low.map(c=>`<div class="al">${leftTag(c.id)}<span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="balance" data-id="${c.id}">Message</button><button class="btn sm" data-act="addPkg" data-id="${c.id}">Add package</button>${seenBtn(ak.l(c))}</div>`),x.low.map(ak.l))+
+ sec('Late cancels and no-shows piling up',`${st.pile} or more in the last 30 days.`,x.pile.map(p=>`<div class="al"><span class="chip warn">${p.n} in 30 days</span><span>${E(p.c.name)}</span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${p.c.id}">Open</button>${seenBtn(ak.p(p))}</div>`),x.pile.map(ak.p))+
+ sec('Clients gone quiet',`No completed session in ${st.inactive}+ days.`,x.inactive.map(c=>`<div class="al"><span>${E(c.name)}<span class="meta" style="display:block">${S.cred[c.id].last?'Last session '+fDate(S.cred[c.id].last):'Never trained'}</span></span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${c.id}">Open</button>${seenBtn(ak.i(c))}</div>`),x.inactive.map(ak.i))+`</div>`;
 };
 
 V.reports=()=>{
@@ -511,6 +525,9 @@ const A={
  signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked'||e?.code==='auth/operation-not-supported-in-this-environment')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user'&&e?.code!=='auth/cancelled-popup-request')toast('Sign-in failed. Try again.')}},
  account:()=>{const m=mode();open('Your account',`<p style="margin-top:0">Signed in as <b>${E(S.email)}</b></p><p class="muted">Role: ${m==='admin'?'Admin (full access)':m==='trainer'?'Trainer, '+E(tName(myT())):m==='client'?'Client':'Not set up yet'}</p><div class="row"><button class="btn" data-act="signout">Sign out</button></div>`)},
  signout:async()=>{close();await signOut(auth)},
+ dismiss:d=>dismissAlerts([d.k]),
+ dismissAll:d=>dismissAlerts(d.k.split('|').filter(Boolean)),
+ undismiss:async()=>{S.dismissed={};render();await save(()=>store.set('settings/dismissed',{keys:{}}),'Cleared alerts are showing again')},
  clientPreview:d=>{close();S.viewClient=d.id;render();window.scrollTo(0,0)},
  exitClientPreview:()=>{S.viewClient=null;S.view='clients';render()},
  exitPreview:()=>{S.viewAs=null;S.view='team';render()},
@@ -574,7 +591,7 @@ async function doExport(x){
 
 /* ---------- boot ---------- */
 let timer;
-function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];Object.assign(S,{trainers:[],clients:[],packages:[],appts:[],audit:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',viewAs:null,viewClient:null,view:'today'})}
+function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];Object.assign(S,{trainers:[],clients:[],packages:[],appts:[],audit:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',dismissed:{},liveKeys:new Set(),hiddenAlerts:0,viewAs:null,viewClient:null,view:'today'})}
 function start(){
  timer=setTimeout(()=>{const n=$('#loadNote');if(n)n.textContent="Still connecting. Check your connection; anything you've already loaded still works."},10000);
  const admin=S.role==='admin';
@@ -585,6 +602,7 @@ function start(){
  store.sub('clients',d=>{S.clients=d;done('clients')});
  store.sub('packages',d=>{S.packages=d;done('packages')});
  store.sub('appts',d=>{S.appts=d;done('appts')});
+ if(admin)store.subDoc('settings/dismissed',d=>{S.dismissed=d?.keys||{};render()});
  if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
 }
