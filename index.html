@@ -173,9 +173,10 @@ dialog::backdrop{background:rgba(8,18,30,.55)}
 
 <script type="module">
 import {firebaseConfig} from './firebase-config.js';
+import {calcBalance,remainingIn} from './js/balance.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,where,orderBy,limit} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,where,orderBy,limit,getDocs,writeBatch,deleteField,runTransaction} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 {
 const ADMIN='5ecudollars@gmail.com';
 const fbApp=initializeApp(firebaseConfig);
@@ -203,15 +204,19 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 /* ---------- state ---------- */
 const S={db:null,user:null,me:null,owner:false,role:null,trainerId:null,viewAs:null,view:'today',
  trainers:[],clients:[],packages:[],appts:[],audit:[],settings:{low:2,inactive:21,pile:2,sign:'Alex'},
- got:{},week:monday(today()),q:'',cf:'active',tf:'',rFrom:addDays(today(),-13),rTo:today(),cred:{},alerts:null,};
+ got:{},week:monday(today()),q:'',cf:'active',tf:'',rFrom:addDays(today(),-13),rTo:today(),cred:{},alerts:null,
+ apptRaw:[],older:[],noteMap:{},payMap:{},trainersRaw:[],rollup:{before:'',used:{},last:{}},fresh:{}};
 
 /* ---------- data layer (Firebase) ---------- */
 let subs=[];
-const settle=p=>Promise.race([p,new Promise(r=>setTimeout(()=>r('queued'),6000))]);
+// A write that hasn't been confirmed after 6s is reported as queued. If it later fails, say so.
+const settle=p=>{let late=false;p.catch(e=>{if(late)toast(e?.code==='permission-denied'?'A change was refused and did not save. Check it and try again.':'A change could not sync. Check your connection and try again.')});
+ return Promise.race([p,new Promise(r=>setTimeout(()=>{late=true;r('queued')},6000))])};
 const store={
- sub(col,cb,q){const r=collection(fdb,col);const u=onSnapshot(q?query(r,...q):r,s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),e=>{console.warn(col,e);cb([])});subs.push(u);return u},
+ sub(col,cb,q,key){const r=collection(fdb,col);const u=onSnapshot(q?query(r,...q):r,s=>{if(key)S.fresh[key]=!s.metadata.fromCache;cb(s.docs.map(d=>({id:d.id,...d.data()})))},e=>{console.warn(col,e);cb([])});subs.push(u);return u},
  subDoc(path,cb){const u=onSnapshot(doc(fdb,path),s=>cb(s.exists()?s.data():null),()=>cb(null));subs.push(u);return u},
- async add(col,d){const r=doc(collection(fdb,col));await settle(setDoc(r,{...d,created:Date.now()}));return{id:r.id}},
+ newId:col=>doc(collection(fdb,col)).id,
+ async add(col,d,id){const r=id?doc(fdb,col,id):doc(collection(fdb,col));await settle(setDoc(r,{...d,created:Date.now()}));return{id:r.id}},
  upd:(col,id,d)=>settle(updateDoc(doc(fdb,col,id),d)),
  set:(path,d)=>settle(setDoc(doc(fdb,path),d)),
  del:(col,id)=>settle(deleteDoc(doc(fdb,col,id)))
@@ -229,20 +234,15 @@ const tName=id=>byId(S.trainers,id)?.name||'Unassigned';
 const sortA=(a,b)=>(a.date+a.time).localeCompare(b.date+b.time);
 const isPast=a=>{const end=new Date(parse(a.date));const[h,m]=(a.time||'00:00').split(':').map(Number);end.setHours(h,m+(+a.dur||60));return end<new Date()};
 function derive(){
- const cred={};
+ const cred={},R=S.rollup||{},cut=R.before||'';
  for(const c of S.clients){
-  const pk=S.packages.filter(p=>p.clientId===c.id&&!p.closed).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.created||0)-(b.created||0)).map(p=>({...p,used:0}));
-  const used=S.appts.filter(a=>a.clientId===c.id&&COUNT.includes(a.outcome)).sort(sortA);
-  let i=0;for(const a of used){while(i<pk.length&&pk[i].used>=(+pk[i].sessions||0))i++;if(i<pk.length)pk[i].used++}
-  const total=pk.reduce((s,p)=>s+(+p.sessions||0),0);
-  const done=used.filter(a=>a.outcome==='completed');
-  cred[c.id]={total,used:used.length,left:total-used.length,pk,last:done.length?done[done.length-1].date:null};
+  cred[c.id]=calcBalance(S.packages.filter(p=>p.clientId===c.id),S.appts.filter(a=>a.clientId===c.id),{before:cut,rolled:R.used?.[c.id]||0,rolledLast:R.last?.[c.id]||null});
  }
  S.cred=cred;
  const st=S.settings,t=today(),act=S.clients.filter(c=>(c.status||'active')==='active');
  S.alerts={
   low:act.filter(c=>cred[c.id].left<=st.low).sort((a,b)=>cred[a.id].left-cred[b.id].left),
-  unlogged:S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA),
+  unlogged:S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)&&!archived(a)).sort(sortA),
   inactive:act.filter(c=>{const l=cred[c.id].last;return l?daysAgo(l)>st.inactive:(Date.now()-(c.created||0))/864e5>st.inactive}),
   pile:act.map(c=>({c,n:S.appts.filter(a=>a.clientId===c.id&&(a.outcome==='late'||a.outcome==='noshow')&&daysAgo(a.date)<=30&&a.date<=t).length})).filter(x=>x.n>=st.pile)
  };
@@ -270,7 +270,10 @@ const mode=()=>S.role==='client'||S.viewClient?'client':S.role==='admin'&&!S.vie
 const myT=()=>S.viewAs||S.trainerId;
 const NAV={admin:[['today','Today'],['schedule','Schedule'],['clients','Clients'],['alerts','Alerts'],['reports','Reports'],['team','Team'],['activity','Activity']],
  trainer:[['today','My day'],['schedule','My week'],['clients','My clients']]};
-function myClients(){if(mode()==='admin')return S.clients;const t=myT();const ids=new Set(S.appts.filter(a=>a.trainerId===t).map(a=>a.clientId));return S.clients.filter(c=>c.trainerId===t||ids.has(c.id))}
+const uniq=a=>[...new Set(a.filter(Boolean))];
+const teamOf=c=>uniq([...(c?.team||[]),c?.trainerId]);
+const archived=a=>!!(S.rollup?.before&&a.date<S.rollup.before);
+function myClients(){if(mode()==='admin')return S.clients;const t=myT();return S.clients.filter(c=>teamOf(c).includes(t))}
 function myAppts(){return mode()==='admin'?S.appts:S.appts.filter(a=>a.trainerId===myT())}
 
 /* ---------- render ---------- */
@@ -404,6 +407,7 @@ V.reports=()=>{
  const money=v=>v==null?'—':'$'+v.toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
  return `<div class="head"><div><h1>Reports</h1><p>Trainer hours for payroll, and exports of everything in the app.</p></div></div>
  <div class="card"><div class="row" style="align-items:end"><div class="field" style="margin:0"><label for="rFrom">From</label><input type="date" id="rFrom" value="${f}"></div><div class="field" style="margin:0"><label for="rTo">To</label><input type="date" id="rTo" value="${t}"></div><button class="btn sm" data-act="range" data-r="14">Last 2 weeks</button><button class="btn sm" data-act="range" data-r="month">This month</button></div>
+ ${S.rollup?.before&&f<S.rollup.before&&!S.older.some(a=>a.date>=f)?`<div class="msg" style="margin-top:12px">This range starts before ${fDate(S.rollup.before)}. Older sessions aren't loaded yet. <button class="btn sm" data-act="older">Load them</button></div>`:''}
  <div class="sec">Trainer hours · ${fDate(f)} to ${fDate(t)}</div>
  <table class="stack"><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late cancel</th><th class="n">No-show</th><th class="n">Hours</th><th class="n">Est. pay</th></tr></thead><tbody>
  ${rows.map(r=>`<tr><td>${E(r.n)}</td><td class="n">${r.c}</td><td class="n">${r.lt}</td><td class="n">${r.ns}</td><td class="n">${r.h.toFixed(2)}</td><td class="n">${money(r.p)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">No logged sessions in this range.</td></tr>'}
@@ -418,10 +422,8 @@ V.client=()=>{
  const name=S.viewClient?cName(cid):(S.clientName||'');
  const first=n=>String(n||'').trim().split(/\s+/)[0]||'';
  const tFirst=id=>first(S.viewClient?tName(id):(S.pubNames?.[id]||''));
- const pk=S.packages.filter(p=>p.clientId===cid&&!p.closed);
- const total=pk.reduce((s,p)=>s+(+p.sessions||0),0);
- const used=S.appts.filter(a=>a.clientId===cid&&COUNT.includes(a.outcome)).length;
- const left=total-used;
+ const bal=S.viewClient?S.cred[cid]:calcBalance(S.packages.filter(p=>p.clientId===cid),S.appts.filter(a=>a.clientId===cid));
+ const left=bal?bal.left:0;
  const up=S.appts.filter(a=>a.clientId===cid&&!a.outcome&&!a.cancelled&&a.date>=t&&!isPast(a)).sort(sortA).slice(0,8);
  return `<div class="card" style="max-width:560px;margin:0 auto;text-align:center;padding:32px 20px">
  <p class="muted" style="margin:0 0 4px">${name?'Hi '+E(first(name))+',':''} you have</p>
@@ -462,15 +464,16 @@ function clientSheet(id){
  const pm=[['chair','Chair stand (30-sec reps)',1],['bal','Single-leg balance (sec)',1],['tug','Timed Up and Go (sec)',-1]];
  const progRows=pm.map(([k,l,dir])=>{const v=prog.filter(a=>a.prog[k]!==''&&a.prog[k]!=null);if(!v.length)return'';const s=+v[0].prog[k],e=+v[v.length-1].prog[k],d=e-s;const good=d*dir>0;return `<tr><td>${l}</td><td class="n">${s}</td><td class="n">${e}</td><td class="n" style="color:${d===0?'inherit':good?'var(--sea)':'var(--red)'}">${d>0?'+':''}${Math.round(d*10)/10}</td></tr>`}).join('');
  const pk=S.packages.filter(p=>p.clientId===id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
- const pkRows=pk.map(p=>{const al=cr.pk.find(x=>x.id===p.id);const used=al?al.used:0;const pct=p.closed?0:Math.min(100,used/(+p.sessions||1)*100);
-  return `<div class="al" style="display:block"><div class="row"><b>${E(p.sessions)} sessions</b><span class="muted small">bought ${fDate(p.date)}</span><span class="sp"></span>${p.closed?'<span class="chip neutral">Closed</span>':`<span class="small">${used} used · ${(+p.sessions||0)-used} left</span>`}${admin&&!p.closed?`<button class="btn sm ghost danger" data-act="closePkg" data-id="${p.id}">Close</button>`:''}</div>${p.closed?'':`<div class="bar"><i style="width:${pct}%"></i></div>`}${p.note?`<div class="meta">${E(p.note)}</div>`:''}</div>`}).join('');
+ const pkRows=pk.map(p=>{const al=cr.pk.find(x=>x.id===p.id);const used=al?al.used:0,forf=(+p.sessions||0)-(al?al.cap:(+p.sessions||0));const pct=p.closed?0:Math.min(100,used/(+p.sessions||1)*100);
+  return `<div class="al" style="display:block"><div class="row"><b>${E(p.sessions)} sessions</b><span class="muted small">bought ${fDate(p.date)}</span><span class="sp"></span>${p.closed?`<span class="small muted">${used} used${forf?` · ${forf} forfeited`:''}</span><span class="chip neutral">Closed</span>`:`<span class="small">${used} used · ${(+p.sessions||0)-used} left</span>`}${admin&&!p.closed?`<button class="btn sm ghost danger" data-act="closePkg" data-id="${p.id}">Close (forfeit unused)</button>`:''}${admin&&p.closed?`<button class="btn sm ghost" data-act="reopenPkg" data-id="${p.id}">Reopen</button>`:''}</div>${p.closed?'':`<div class="bar"><i style="width:${pct}%"></i></div>`}${p.note?`<div class="meta">${E(p.note)}</div>`:''}</div>`}).join('');
  const info=[['Phone',c.phone],['Email',c.email],['Address',c.address],['Primary trainer',tName(c.trainerId)],['Status',(c.status||'active')]].concat(admin?[['Client app',(c.access||[]).length?(c.access||[]).join(', '):'Off (add their Google email in Edit)']]:[]);
- open(c.name,`<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:${cr.left<=0?'var(--red)':cr.left<=S.settings.low?'var(--amber)':'var(--sea)'}">${cr.left}</b><span>sessions left</span></div><div class="kpi"><b>${cr.used}</b><span>used</span></div><div class="kpi"><b>${cr.total}</b><span>bought</span></div></div>
+ open(c.name,`<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><b style="color:${cr.left<=0?'var(--red)':cr.left<=S.settings.low?'var(--amber)':'var(--sea)'}">${cr.left}</b><span>sessions left</span></div><div class="kpi"><b>${cr.used}</b><span>used</span></div><div class="kpi"><b>${cr.total}</b><span>bought${cr.forfeited?` · ${cr.forfeited} forfeited`:''}</span></div></div>
  <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="quick" data-id="${id}">Log a session</button><button class="btn" data-act="balance" data-id="${id}">Send balance</button>${!admin?`<button class="btn" data-act="bookNext" data-id="${id}">Book next</button>`:''}${admin?`<button class="btn" data-act="newAppt" data-c="${id}">Schedule</button><button class="btn" data-act="editClient" data-id="${id}">Edit</button><button class="btn ghost" data-act="clientPreview" data-id="${id}">Preview client app</button>`:''}</div>
  ${info.map(([l,v])=>`<div class="row small" style="padding:4px 0"><span class="muted" style="width:120px">${l}</span><span style="flex:1">${l==='Address'&&v?mapLink(v):l==='Phone'&&v?telLink(v):E(v||'—')}</span></div>`).join('')}
  ${c.health?`<div class="sec">Health flags</div><div class="msg" style="background:var(--redBg)">${E(c.health)}</div>`:''}
  ${c.goals?`<div class="sec">Goals</div><div class="msg">${E(c.goals)}</div>`:''}
  ${c.notes?`<div class="sec">Notes</div><div class="msg">${E(c.notes)}</div>`:''}
+ ${admin&&S.rollup?.before&&!S.older.some(a=>a.clientId===id)?`<p class="small muted" style="margin:10px 0 0">Sessions before ${fDate(S.rollup.before)} are summarised. <button class="btn sm ghost" data-act="older" data-c="${id}">Load full history</button></p>`:''}
  <div class="sec">Packages</div>${pkRows||'<p class="muted small">No packages loaded yet.</p>'}${admin?`<button class="btn sm" data-act="addPkg" data-id="${id}" style="margin-top:8px">Add package</button>`:''}
  ${up.length?`<div class="sec">Upcoming</div>${up.slice(0,5).map(a=>`<div class="al"><span>${fDate(a.date)} · ${fTime(a.time)}</span><span class="muted small">${E(tName(a.trainerId))}</span><span class="sp"></span><button class="btn sm ghost" data-act="appt" data-id="${a.id}">Open</button></div>`).join('')}`:''}
  ${progRows?`<div class="sec">Progress: first test vs. latest</div><div class="scroll"><table><thead><tr><th>Test</th><th class="n">First</th><th class="n">Latest</th><th class="n">Change</th></tr></thead><tbody>${progRows}</tbody></table></div>`:''}
@@ -512,8 +515,8 @@ function apptSheet(id){
  const a=byId(S.appts,id);if(!a)return;const admin=mode()==='admin',c=byId(S.clients,a.clientId)||{};
  open(c.name||'Appointment',`<p style="margin-top:0"><b>${fDate(a.date,{weekday:'long',month:'long',day:'numeric'})}</b> at ${fTime(a.time)} · ${+a.dur||60} min<br><span class="muted">${E(tName(a.trainerId))} · ${mapLink(c.address,'No address')} · ${telLink(c.phone)}</span></p>
  ${c.health?`<div class="msg" style="background:var(--redBg);margin-bottom:12px"><b>Health flags:</b> ${E(c.health)}</div>`:''}
- ${a.outcome?`<p>${chip(a.outcome)} logged${a.note?`: “${E(a.note)}”`:''}</p>`:a.cancelled?'<p><span class="chip neutral">Cancelled</span></p>':`<div class="outs" style="max-width:none;margin-bottom:14px"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`}
- <div class="row">${!a.outcome&&!a.cancelled?`<button class="btn" data-act="resched" data-id="${a.id}">Reschedule</button>`:''}${a.outcome?`<button class="btn" data-act="balance" data-id="${a.clientId}">Send balance</button>`:''}${a.outcome&&(admin||a.trainerId===myT())?`<button class="btn ghost" data-act="undo" data-id="${a.id}">Undo log</button>`:''}${admin&&!a.outcome&&!a.cancelled?`<button class="btn ghost danger" data-act="cancelA" data-id="${a.id}">Cancel appointment</button>`:''}${admin?`<button class="btn ghost danger" data-act="delA" data-id="${a.id}">Delete</button>`:''}<button class="btn ghost" data-act="client" data-id="${a.clientId}">Client profile</button></div>`);
+ ${archived(a)?`<p>${a.outcome?chip(a.outcome)+' logged':a.cancelled?'Cancelled':'Not logged'}${a.note?`: “${E(a.note)}”`:''}</p><p class="muted small">Archived session (older than 6 months). It can't be changed.</p>`:a.outcome?`<p>${chip(a.outcome)} logged${a.note?`: “${E(a.note)}”`:''}</p>`:a.cancelled?'<p><span class="chip neutral">Cancelled</span></p>':`<div class="outs" style="max-width:none;margin-bottom:14px"><button class="o1" data-act="log" data-id="${a.id}" data-o="completed">Completed</button><button class="o2" data-act="log" data-id="${a.id}" data-o="late">Late cancel</button><button class="o3" data-act="log" data-id="${a.id}" data-o="noshow">No-show</button></div>`}
+ ${archived(a)?'':`<div class="row">${!a.outcome&&!a.cancelled?`<button class="btn" data-act="resched" data-id="${a.id}">Reschedule</button>`:''}${a.outcome?`<button class="btn" data-act="balance" data-id="${a.clientId}">Send balance</button>`:''}${a.outcome&&(admin||a.trainerId===myT())?`<button class="btn ghost" data-act="undo" data-id="${a.id}">Undo log</button>`:''}${admin&&!a.outcome&&!a.cancelled?`<button class="btn ghost danger" data-act="cancelA" data-id="${a.id}">Cancel appointment</button>`:''}${admin?`<button class="btn ghost danger" data-act="delA" data-id="${a.id}">Delete</button>`:''}<button class="btn ghost" data-act="client" data-id="${a.clientId}">Client profile</button></div>`}`);
 }
 
 function logForm(o,aid,cid){
@@ -591,15 +594,19 @@ const A={
  delClient:async d=>{const c=byId(S.clients,d.id);if(!c)return;const b=$('[data-act=delClient]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete for good';return}
   close();await save(async()=>{await store.del('clients',d.id);for(const e of (c.access||[]))await store.del('clientAccess',e)},'Client deleted',`Deleted client ${c.name}`)},
  addPkg:d=>pkgForm(d.id),
- closePkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:true}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
+ closePkg:async d=>{const p=byId(S.packages,d.id);const al=S.cred[p.clientId]?.pk.find(x=>x.id===p.id);const f=Math.max(0,al?al.left:0);
+  const b=$(`[data-act=closePkg][data-id="${d.id}"]`);if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=f?`Tap again: forfeit ${f} unused`:'Tap again to close';return}
+  if(await save(()=>store.upd('packages',d.id,{closed:true,forfeit:f,closedAt:today()}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}${f?` (forfeited ${f})`:''}`))clientSheet(p.clientId)},
+ reopenPkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:false,forfeit:null,closedAt:null}),'Package reopened',`Reopened a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
+ older:async d=>{const b=$('[data-act=older]');if(b){b.disabled=true;b.textContent='Loading…'}const n=await loadOlder(d.c?{clientId:d.c}:{from:S.rFrom}).catch(()=>-1);toast(n<0?"Couldn't load older history. Check your connection.":n?`Loaded ${n} older sessions`:'No older sessions');if(d.c)clientSheet(d.c)},
  newAppt:d=>apptForm({},d.c),
  bookNext:d=>bookNext(d.id),
  closeSheet:()=>close(),
  appt:d=>apptSheet(d.id),
  resched:d=>apptForm(byId(S.appts,d.id)),
  cancelA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.upd('appts',d.id,{cancelled:true}),'Appointment cancelled',`Cancelled ${cName(a.clientId)} on ${fDate(a.date)} ${fTime(a.time)}`)},
- delA:async d=>{const a=byId(S.appts,d.id);close();await save(()=>store.del('appts',d.id),'Appointment deleted',`Deleted appointment for ${cName(a.clientId)} on ${fDate(a.date)}${a.outcome?' ('+OUT[a.outcome][0]+')':''}`)},
- undo:async d=>{const a=byId(S.appts,d.id);if(await save(()=>store.upd('appts',d.id,{outcome:null,note:'',prog:null,loggedAt:null,loggedBy:null}),'Log removed',`Undid ${OUT[a.outcome]?.[0]} for ${cName(a.clientId)} on ${fDate(a.date)}`))apptSheet(d.id)},
+ delA:async d=>{const a=byId(S.appts,d.id);close();await save(async()=>{if(S.noteMap[d.id])await store.del('apptNotes',d.id);await store.del('appts',d.id)},'Appointment deleted',`Deleted appointment for ${cName(a.clientId)} on ${fDate(a.date)}${a.outcome?' ('+OUT[a.outcome][0]+')':''}`)},
+ undo:async d=>{const a=byId(S.appts,d.id);if(await save(async()=>{await store.upd('appts',d.id,{outcome:null,loggedAt:null,loggedBy:null});if(S.noteMap[d.id])await store.del('apptNotes',d.id)},'Log removed',`Undid ${OUT[a.outcome]?.[0]} for ${cName(a.clientId)} on ${fDate(a.date)}`))apptSheet(d.id)},
  log:d=>logForm(d.o,d.id),
  quick:d=>logForm('completed',null,d.id),
  quickPick,
@@ -608,7 +615,7 @@ const A={
  copyMsg:()=>copy($('#bm').value,'Message copied'),
  copy:d=>copy(d.text,'Copied'),
  trainer:d=>trainerForm(d.id?byId(S.trainers,d.id):{}),
- delT:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delT]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}close();await save(async()=>{await store.del('trainers',d.id);if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
+ delT:async d=>{const t=byId(S.trainers,d.id);const b=$('[data-act=delT]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to remove';return}close();await save(async()=>{await store.del('trainers',d.id);await store.del('trainerPay',d.id).catch(()=>{});if(t.email)await store.del('staff',t.email)},'Trainer removed',`Removed trainer ${t.name}`)},
  preview:d=>{S.viewAs=d.id;S.view='today';render();window.scrollTo(0,0)},
  signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){if(e?.code==='auth/popup-blocked'||e?.code==='auth/operation-not-supported-in-this-environment')await signInWithRedirect(auth,p);else if(e?.code!=='auth/popup-closed-by-user'&&e?.code!=='auth/cancelled-popup-request')toast('Sign-in failed. Try again.')}},
  account:()=>{const m=mode();open('Your account',`<p style="margin-top:0">Signed in as <b>${E(S.email)}</b></p><p class="muted">Role: ${m==='admin'?'Admin (full access)':m==='trainer'?'Trainer, '+E(tName(myT())):m==='client'?'Client':'Not set up yet'}</p><div class="row"><button class="btn" data-act="signout">Sign out</button></div>`)},
@@ -623,44 +630,54 @@ const A={
 };
 async function copy(t,m){try{await navigator.clipboard.writeText(t);toast(m)}catch{toast('Select the text and copy it manually')}}
 
-document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(f){e.preventDefault();f({...el.dataset})}});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(!f)return;e.preventDefault();if(el.dataset.busy)return;const r=f({...el.dataset});if(r&&r.then){el.dataset.busy='1';r.finally(()=>{delete el.dataset.busy})}});
 sheet.addEventListener('click',e=>{if(e.target===sheet)close()});
 document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;render()}});
 document.addEventListener('change',e=>{const id=e.target.id;if(id==='tf'){S.tf=e.target.value;render()}if(id==='rFrom'||id==='rTo'){S[id]=e.target.value;render()}});
 
 document.addEventListener('submit',async e=>{
- e.preventDefault();const f=e.target,v=id=>$('#'+id)?.value?.trim()??'';
+ e.preventDefault();const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const btns=[...f.querySelectorAll('button[type=submit]')];btns.forEach(b=>b.disabled=true);
+ try{await onSubmit(f)}finally{delete f.dataset.busy;btns.forEach(b=>b.disabled=false)}
+});
+async function onSubmit(f){const v=id=>$('#'+id)?.value?.trim()??'';
  if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
   const acc=[...new Set(v('cx').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(acc.some(e=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))){toast('Check the client app email. It doesn\u2019t look like an email address.');return}
   if(acc.length>2){toast('Up to two client app emails per profile.');return}
   if(acc.includes(ADMIN)||S.trainers.some(t=>acc.includes((t.email||'').toLowerCase()))){toast('That email belongs to you or a trainer. Use the client\u2019s own email.');return}
-  d.access=acc;
+  d.access=acc;const prev=f.dataset.id?byId(S.clients,f.dataset.id):null;d.team=uniq([...(prev?.team||[]),d.trainerId]);
   const syncAcc=async(cid,old)=>{for(const e of old)if(!acc.includes(e))await store.del('clientAccess',e);for(const e of acc)await store.set('clientAccess/'+e,{clientId:cid,name:d.name})};
-  if(f.dataset.id){const old=byId(S.clients,f.dataset.id)?.access||[];if(await save(async()=>{await store.upd('clients',f.dataset.id,d);await syncAcc(f.dataset.id,old)},'Client saved',`Updated client ${d.name}`))clientSheet(f.dataset.id)}
+  if(f.dataset.id){const old=byId(S.clients,f.dataset.id)?.access||[];if(await save(async()=>{const team=d.team;delete d.team;await store.upd('clients',f.dataset.id,d);await syncAcc(f.dataset.id,old);await setTeam(f.dataset.id,team)},'Client saved',`Updated client ${d.name}`))clientSheet(f.dataset.id)}
   else{let ref;const ok=await save(async()=>{ref=await store.add('clients',d);await syncAcc(ref.id,[])},'Client added',`Added client ${d.name}${acc.length?' (client app on)':''}`);
-   if(ok&&+v('cpk')>0)await save(()=>store.add('packages',{clientId:ref.id,sessions:+v('cpk'),date:v('cpd')||today(),note:'',closed:false}),null,`Loaded a ${+v('cpk')}-session package for ${d.name}`);
+   if(ok&&+v('cpk')>0)await save(()=>store.add('packages',{clientId:ref.id,sessions:+v('cpk'),date:v('cpd')||today(),note:'',closed:false,team:d.team}),null,`Loaded a ${+v('cpk')}-session package for ${d.name}`);
    if(ok)close()}}
- if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps');if(!(n>0))return;if(await save(()=>store.add('packages',{clientId:cid,sessions:n,date:v('pd')||today(),note:v('pn'),closed:false}),'Package added',`Loaded a ${n}-session package for ${cName(cid)}`))clientSheet(cid)}
+ if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps');if(!(n>0))return;if(await save(()=>store.add('packages',{clientId:cid,sessions:n,date:v('pd')||today(),note:v('pn'),closed:false,team:teamOf(byId(S.clients,cid))}),'Package added',`Loaded a ${n}-session package for ${cName(cid)}`))clientSheet(cid)}
  if(f.id==='aF'){const id=f.dataset.id,date=v('ad'),time=v('ah'),dur=+v('al')||60;
   if(id){const a=byId(S.appts,id);const d={date,time,dur};if(mode()==='admin')d.trainerId=v('at');
-   if(await save(()=>store.upd('appts',id,d),'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))confirmSheet(a.clientId,[date],time,d.trainerId||a.trainerId,true)}
+   if(await save(async()=>{if(d.trainerId&&d.trainerId!==a.trainerId){const c=byId(S.clients,a.clientId);const team=uniq([...teamOf(c),d.trainerId]);await setTeam(a.clientId,team);d.team=team}await store.upd('appts',id,d)},'Rescheduled',`Moved ${cName(a.clientId)} from ${fDate(a.date)} ${fTime(a.time)} to ${fDate(date)} ${fTime(time)}`))confirmSheet(a.clientId,[date],time,d.trainerId||a.trainerId,true)}
   else{const cid=v('ac');if(!cid){toast('Choose a client');return}const tid=mode()==='admin'?v('at'):myT(),n=+v('ar')||1;let ok=true;
-   for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,note:''}));
+   const c=byId(S.clients,cid);let team=teamOf(c);
+   if(mode()==='admin'&&tid&&!team.includes(tid)){team=uniq([...team,tid]);ok=await save(()=>setTeam(cid,team))}
+   for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,team}));
    if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');confirmSheet(cid,[...Array(n)].map((_,i)=>addDays(date,7*i)),time,tid,false)}}}
  if(f.id==='lF'){const o=f.dataset.o,aid=f.dataset.a,cid=f.dataset.c;const prog={chair:v('pc'),bal:v('pb'),tug:v('pt')};const hasP=Object.values(prog).some(x=>x!=='');
-  const d={outcome:o,note:v('ln'),prog:hasP?prog:null,loggedAt:Date.now(),loggedBy:S.me||''};
-  const ok=aid?await save(()=>store.upd('appts',aid,d))
-   :await save(()=>store.add('appts',{clientId:cid,trainerId:mode()==='admin'?(byId(S.clients,cid)?.trainerId||''):myT(),date:today(),time:nowHM(),dur:60,cancelled:false,...d}));
+  const d={outcome:o,loggedAt:Date.now(),loggedBy:S.me||''},note=v('ln');
+  if(aid&&byId(S.appts,aid)?.outcome){toast('This session is already logged.');close();return}
+  const c=byId(S.clients,cid),team=teamOf(c),id=aid||store.newId('appts');
+  const tid=aid?byId(S.appts,aid).trainerId:(mode()==='admin'?(c?.trainerId||''):myT());
+  const ok=await save(async()=>{
+   if(aid)await store.upd('appts',aid,d);else await store.add('appts',{clientId:cid,trainerId:tid,date:today(),time:nowHM(),dur:60,cancelled:false,team,...d},id);
+   if(note||hasP)await store.set('apptNotes/'+id,{note,prog:hasP?prog:null,clientId:cid,trainerId:tid||'',date:aid?byId(S.appts,aid).date:today(),team});
+  });
   if(ok){await log(`Logged ${OUT[o][0]} for ${cName(cid)}`);toast(OUT[o][0]+' logged');derive();balanceSheet(cid)}}
- if(f.id==='tF'){const email=v('te').toLowerCase();const d={name:v('tn'),phone:v('tp'),email,pay:v('tr')===''?null:+v('tr')};if(!d.name)return;
+ if(f.id==='tF'){const email=v('te').toLowerCase();const d={name:v('tn'),phone:v('tp'),email},pay=v('tr')===''?null:+v('tr');if(!d.name)return;
   const id=f.dataset.id,old=id?byId(S.trainers,id):null;
   if(email===ADMIN){toast('That email is the admin account. Use a different one for the trainer.');return}
-  if(await save(async()=>{let tid=id;if(id)await store.upd('trainers',id,d);else tid=(await store.add('trainers',d)).id;
+  if(await save(async()=>{let tid=id;if(id)await store.upd('trainers',id,d);else tid=(await store.add('trainers',d)).id;await store.set('trainerPay/'+tid,{pay});
     if(old?.email&&old.email!==email)await store.del('staff',old.email);
     if(email)await store.set('staff/'+email,{trainerId:tid,name:d.name})},'Trainer saved',`${id?'Updated':'Added'} trainer ${d.name}${email?' ('+email+')':''}`))close()}
  if(f.id==='setF'){const d={low:+v('sLow')||0,inactive:+v('sIn')||21,pile:+v('sPile')||2,sign:v('sSign')};await save(()=>store.set('settings/main',d),'Settings saved','Changed alert settings')}
-});
+}
 
 /* ---------- export ---------- */
 async function doExport(x){
@@ -679,20 +696,37 @@ async function doExport(x){
 
 /* ---------- boot ---------- */
 let timer;
-function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];Object.assign(S,{trainers:[],clients:[],packages:[],appts:[],audit:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',dismissed:{},liveKeys:new Set(),hiddenAlerts:0,viewAs:null,viewClient:null,view:'today',month:null,cal:(()=>{try{return localStorage.getItem('mfsCal')||'month'}catch{return 'month'}})()})}
+function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];housekept=false;Object.assign(S,{trainers:[],trainersRaw:[],payMap:{},clients:[],packages:[],appts:[],apptRaw:[],older:[],noteMap:{},rollup:{before:'',used:{},last:{}},fresh:{},audit:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',dismissed:{},liveKeys:new Set(),hiddenAlerts:0,viewAs:null,viewClient:null,view:'today',month:null,cal:(()=>{try{return localStorage.getItem('mfsCal')||'month'}catch{return 'month'}})()})}
 function start(){
  timer=setTimeout(()=>{const n=$('#loadNote');if(n)n.textContent="Still connecting. Check your connection; anything you've already loaded still works."},10000);
  const admin=S.role==='admin';
  if(S.role==='client'){startClient();return}
- const need=['trainers','clients','packages','appts','settings'].concat(admin?['audit']:[]);
- const done=k=>{S.got[k]=true;if(need.every(n=>S.got[n])&&!S.ready){S.ready=true;clearTimeout(timer)}render()};
- store.sub('trainers',d=>{S.trainers=d.sort((a,b)=>(a.name||'').localeCompare(b.name||''));if(admin)syncNames();done('trainers')});
- store.sub('clients',d=>{S.clients=d;done('clients')});
- store.sub('packages',d=>{S.packages=d;done('packages')});
- store.sub('appts',d=>{S.appts=d;done('appts')});
+ const scope=admin?null:[where('team','array-contains',S.trainerId)];
+ const need=['trainers','clients','packages','appts','notes','settings'].concat(admin?['audit','pay','rollup']:[]);
+ const done=k=>{S.got[k]=true;if(need.every(n=>S.got[n])&&!S.ready){S.ready=true;clearTimeout(timer)}render();if(admin&&S.ready)setTimeout(housekeeping,1500)};
+ store.sub('trainers',d=>{S.trainersRaw=d;mergeTrainers();if(admin)syncNames();done('trainers')});
+ if(admin)store.sub('trainerPay',d=>{S.payMap=Object.fromEntries(d.map(x=>[x.id,x]));mergeTrainers();done('pay')});
+ store.sub('clients',d=>{S.clients=d;done('clients')},scope);
+ store.sub('packages',d=>{S.packages=d;done('packages')},scope);
+ let apSub=null,ntSub=null,cur=null;
+ const listen=before=>{if(cur===before&&apSub)return;cur=before;try{apSub&&apSub()}catch{}try{ntSub&&ntSub()}catch{}
+  const w=admin?(before?[where('date','>=',before)]:null):scope;
+  apSub=store.sub('appts',d=>{S.apptRaw=d;mergeAppts();done('appts')},w,'appts');
+  ntSub=store.sub('apptNotes',d=>{S.noteMap=Object.fromEntries(d.map(x=>[x.id,x]));mergeAppts();done('notes')},w)};
+ if(admin)store.subDoc('settings/rollup',d=>{S.rollup=d||{before:'',used:{},last:{}};listen(S.rollup.before||'');done('rollup')});
+ else listen('');
  if(admin)store.subDoc('settings/dismissed',d=>{S.dismissed=d?.keys||{};render()});
  if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
+}
+// Load older history (admin) for one client or a date range.
+async function loadOlder(opts){
+ const R=S.rollup;if(!R.before)return 0;
+ const q=opts.clientId?[where('clientId','==',opts.clientId)]:[where('date','>=',opts.from),where('date','<',R.before)];
+ const [a,n]=await Promise.all([getDocs(query(collection(fdb,'appts'),...q)),opts.clientId?getDocs(query(collection(fdb,'apptNotes'),...q)):Promise.resolve({docs:[]})]);
+ const rows=a.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.date<R.before);
+ n.docs.forEach(d=>S.noteMap[d.id]={id:d.id,...d.data()});
+ S.older=[...S.older.filter(x=>!rows.some(r=>r.id===x.id)),...rows];mergeAppts();render();return rows.length;
 }
 function syncNames(){const names={};S.trainers.forEach(t=>names[t.id]=String(t.name||'').trim().split(/\s+/)[0]||'');const k=JSON.stringify(names);if(k===S.namesKey)return;S.namesKey=k;store.set('pub/trainers',{names}).catch(()=>{})}
 function startClient(){

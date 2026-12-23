@@ -8,12 +8,22 @@ service cloud.firestore {
     function myTid() { return get(/databases/$(database)/documents/staff/$(email())).data.trainerId; }
     function isClient() { return signedIn() && exists(/databases/$(database)/documents/clientAccess/$(email())); }
     function myCid() { return get(/databases/$(database)/documents/clientAccess/$(email())).data.clientId; }
+    // A trainer may see a record when they are on that client's team.
+    function onTeam(data) { return isTrainer() && myTid() in data.get('team', []); }
+    function clientTeam(cid) { return get(/databases/$(database)/documents/clients/$(cid)).data.get('team', []); }
+    function validAppt(d) {
+      return d.clientId is string && d.trainerId is string
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && d.dur is number && d.dur >= 15 && d.dur <= 480
+        && (d.get('outcome', null) == null || d.get('outcome', null) in ['completed', 'late', 'noshow'])
+        && !('note' in d) && !('prog' in d);
+    }
 
     match /staff/{e} {
       allow read: if isAdmin() || (signedIn() && e == email());
       allow write: if isAdmin();
     }
-    // Client app access list: email -> clientId. Clients can read only their own entry.
     match /clientAccess/{e} {
       allow read: if isAdmin() || (signedIn() && e == email());
       allow write: if isAdmin();
@@ -23,21 +33,58 @@ service cloud.firestore {
       allow read: if isAdmin() || isTrainer() || isClient();
       allow write: if isAdmin();
     }
-    match /settings/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
-    match /trainers/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
-    match /clients/{d}   { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    // settings/rollup (history summary) is admin-only; other settings are readable by trainers.
+    match /settings/{d} {
+      allow read: if isAdmin() || (isTrainer() && d != 'rollup');
+      allow write: if isAdmin();
+    }
+    // Names and contact details only. Pay lives in trainerPay.
+    match /trainers/{d} {
+      allow read: if isAdmin() || isTrainer();
+      allow write: if isAdmin();
+    }
+    match /trainerPay/{d} {
+      allow read, write: if isAdmin();
+    }
+    match /clients/{d} {
+      allow read: if isAdmin() || onTeam(resource.data);
+      allow write: if isAdmin();
+    }
     match /packages/{d} {
-      allow read: if isAdmin() || isTrainer() || (isClient() && resource.data.clientId == myCid());
+      allow read: if isAdmin() || onTeam(resource.data) || (isClient() && resource.data.clientId == myCid());
       allow write: if isAdmin();
     }
     match /appts/{d} {
-      allow read: if isAdmin() || isTrainer() || (isClient() && resource.data.clientId == myCid());
-      allow create: if isAdmin() || (isTrainer() && request.resource.data.trainerId == myTid());
+      allow read: if isAdmin() || onTeam(resource.data) || (isClient() && resource.data.clientId == myCid());
+      // Trainers book only clients on their team, under their own name, with the client's current team.
+      allow create: if isAdmin() || (isTrainer()
+        && validAppt(request.resource.data)
+        && request.resource.data.trainerId == myTid()
+        && request.resource.data.team == clientTeam(request.resource.data.clientId)
+        && myTid() in request.resource.data.team);
+      // Trainers change only their own appointments; client, trainer and team stay the same;
+      // a logged result can be undone but not switched straight to a different result.
       allow update: if isAdmin() || (isTrainer()
         && resource.data.trainerId == myTid()
-        && request.resource.data.trainerId == myTid()
-        && request.resource.data.clientId == resource.data.clientId);
+        && myTid() in resource.data.get('team', [])
+        && validAppt(request.resource.data)
+        && request.resource.data.trainerId == resource.data.trainerId
+        && request.resource.data.clientId == resource.data.clientId
+        && request.resource.data.get('team', []) == resource.data.get('team', [])
+        && (resource.data.get('outcome', null) == null
+            || request.resource.data.get('outcome', null) == null
+            || request.resource.data.get('outcome', null) == resource.data.get('outcome', null)));
       allow delete: if isAdmin();
+    }
+    // Session notes and progress tests: staff only, never clients.
+    match /apptNotes/{id} {
+      allow read: if isAdmin() || onTeam(resource.data);
+      allow create, update: if isAdmin() || (isTrainer()
+        && get(/databases/$(database)/documents/appts/$(id)).data.trainerId == myTid()
+        && request.resource.data.team == get(/databases/$(database)/documents/appts/$(id)).data.get('team', [])
+        && request.resource.data.clientId == get(/databases/$(database)/documents/appts/$(id)).data.clientId);
+      allow delete: if isAdmin() || (isTrainer()
+        && get(/databases/$(database)/documents/appts/$(id)).data.trainerId == myTid());
     }
     match /audit/{d} {
       allow read: if isAdmin();
