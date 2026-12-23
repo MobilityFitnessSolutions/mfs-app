@@ -6,17 +6,32 @@ service cloud.firestore {
     function isAdmin() { return signedIn() && email() == '5ecudollars@gmail.com'; }
     function isTrainer() { return signedIn() && exists(/databases/$(database)/documents/staff/$(email())); }
     function myTid() { return get(/databases/$(database)/documents/staff/$(email())).data.trainerId; }
+    function isClient() { return signedIn() && exists(/databases/$(database)/documents/clientAccess/$(email())); }
+    function myCid() { return get(/databases/$(database)/documents/clientAccess/$(email())).data.clientId; }
 
     match /staff/{e} {
       allow read: if isAdmin() || (signedIn() && e == email());
       allow write: if isAdmin();
     }
+    // Client app access list: email -> clientId. Clients can read only their own entry.
+    match /clientAccess/{e} {
+      allow read: if isAdmin() || (signedIn() && e == email());
+      allow write: if isAdmin();
+    }
+    // Trainer first names only, for the client app.
+    match /pub/{d} {
+      allow read: if isAdmin() || isTrainer() || isClient();
+      allow write: if isAdmin();
+    }
     match /settings/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
     match /trainers/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
     match /clients/{d}   { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
-    match /packages/{d}  { allow read: if isAdmin() || isTrainer(); allow write: if isAdmin(); }
+    match /packages/{d} {
+      allow read: if isAdmin() || isTrainer() || (isClient() && resource.data.clientId == myCid());
+      allow write: if isAdmin();
+    }
     match /appts/{d} {
-      allow read: if isAdmin() || isTrainer();
+      allow read: if isAdmin() || isTrainer() || (isClient() && resource.data.clientId == myCid());
       allow create: if isAdmin() || (isTrainer() && request.resource.data.trainerId == myTid());
       allow update: if isAdmin() || (isTrainer()
         && resource.data.trainerId == myTid()
