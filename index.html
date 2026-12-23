@@ -173,7 +173,7 @@ dialog::backdrop{background:rgba(8,18,30,.55)}
 
 <script type="module">
 import {firebaseConfig} from './firebase-config.js';
-import {calcBalance,remainingIn} from './js/balance.js';
+import {calcBalance,remainingIn,travelPay,sessionPay} from './js/balance.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,where,orderBy,limit,getDocs,writeBatch,deleteField,runTransaction} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -402,18 +402,18 @@ V.reports=()=>{
  const f=S.rFrom,t=S.rTo;
  const ap=S.appts.filter(a=>a.date>=f&&a.date<=t&&COUNT.includes(a.outcome));
  const ids=[...new Set([...S.trainers.map(x=>x.id),...ap.map(a=>a.trainerId||'')])];
- const rows=ids.map(id=>{const l=ap.filter(a=>(a.trainerId||'')===id);const tr=byId(S.trainers,id);const hrs=l.reduce((s,a)=>s+(+a.dur||60),0)/60;
-  return {n:tr?.name||'Unassigned',c:l.filter(a=>a.outcome==='completed').length,lt:l.filter(a=>a.outcome==='late').length,ns:l.filter(a=>a.outcome==='noshow').length,h:hrs,p:tr?.pay?hrs*tr.pay:null}}).filter(r=>r.c+r.lt+r.ns||S.trainers.find(x=>x.name===r.n));
+ const rows=ids.map(id=>{const l=ap.filter(a=>(a.trainerId||'')===id);const tr=byId(S.trainers,id);const hrs=l.reduce((s,a)=>s+(+a.dur||60),0)/60;const paid=tr&&(tr.perSession!=null||tr.lateNoShow!=null);
+  return {n:tr?.name||'Unassigned',c:l.filter(a=>a.outcome==='completed').length,lt:l.filter(a=>a.outcome==='late').length,ns:l.filter(a=>a.outcome==='noshow').length,h:hrs,p:paid?l.reduce((s,a)=>s+sessionPay(a,tr)+travelPay(a.drive),0):null}}).filter(r=>r.c+r.lt+r.ns||S.trainers.find(x=>x.name===r.n));
  const tot=rows.reduce((s,r)=>({c:s.c+r.c,lt:s.lt+r.lt,ns:s.ns+r.ns,h:s.h+r.h,p:s.p+(r.p||0)}),{c:0,lt:0,ns:0,h:0,p:0});
  const money=v=>v==null?'—':'$'+v.toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
- return `<div class="head"><div><h1>Reports</h1><p>Trainer hours for payroll, and exports of everything in the app.</p></div></div>
+ return `<div class="head"><div><h1>Reports</h1><p>Trainer hours for payroll, and exports of everything in the app.</p></div><a class="btn" href="desk.html" target="_blank" rel="noopener">Open desktop dashboard</a></div>
  <div class="card"><div class="row" style="align-items:end"><div class="field" style="margin:0"><label for="rFrom">From</label><input type="date" id="rFrom" value="${f}"></div><div class="field" style="margin:0"><label for="rTo">To</label><input type="date" id="rTo" value="${t}"></div><button class="btn sm" data-act="range" data-r="14">Last 2 weeks</button><button class="btn sm" data-act="range" data-r="month">This month</button></div>
  ${S.rollup?.before&&f<S.rollup.before&&!S.older.some(a=>a.date>=f)?`<div class="msg" style="margin-top:12px">This range starts before ${fDate(S.rollup.before)}. Older sessions aren't loaded yet. <button class="btn sm" data-act="older">Load them</button></div>`:''}
  <div class="sec">Trainer hours · ${fDate(f)} to ${fDate(t)}</div>
  <table class="stack"><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late cancel</th><th class="n">No-show</th><th class="n">Hours</th><th class="n">Est. pay</th></tr></thead><tbody>
  ${rows.map(r=>`<tr><td>${E(r.n)}</td><td class="n">${r.c}</td><td class="n">${r.lt}</td><td class="n">${r.ns}</td><td class="n">${r.h.toFixed(2)}</td><td class="n">${money(r.p)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">No logged sessions in this range.</td></tr>'}
  <tr style="font-weight:600"><td>Total</td><td class="n">${tot.c}</td><td class="n">${tot.lt}</td><td class="n">${tot.ns}</td><td class="n">${tot.h.toFixed(2)}</td><td class="n">${money(tot.p)}</td></tr></tbody></table>
- <p class="muted small">Hours count every session that uses a package credit (completed, late cancel, no-show) at its scheduled length. Pay is hours × the hourly rate on the Team page. Estimate only; confirm against payroll.</p></div>
+ <p class="muted small">Hours count every session that uses a package credit (completed, late cancel, no-show) at its scheduled length. Pay is each trainer's per-session amount plus travel ($10 per started 30 minutes of each logged drive). Full pay, revenue and profit reports are on the desktop dashboard.</p></div>
  <div class="card" style="margin-top:16px"><h2 style="font-size:20px">Export</h2><p class="muted small">Download a spreadsheet file you can open in Google Sheets or Excel. Keep a copy regularly; it's your backup.</p>
  <div class="row"><button class="btn" data-act="export" data-x="sessions">Sessions in this range</button><button class="btn" data-act="export" data-x="allsessions">All sessions</button><button class="btn" data-act="export" data-x="clients">Clients and balances</button><button class="btn" data-act="export" data-x="packages">Packages</button></div></div>`;
 };
@@ -437,7 +437,7 @@ V.client=()=>{
 };
 V.team=()=>{
  const st=S.settings;
- const tr=S.trainers.map(t=>`<div class="al"><span><b>${E(t.name)}</b><span class="meta" style="display:block">${t.pay?'$'+E(t.pay)+'/hr · ':''}${t.email?'Signs in as '+E(t.email):'No email yet, so they can’t sign in'}</span></span><span class="sp"></span><button class="btn sm" data-act="preview" data-id="${t.id}">Preview their app</button><button class="btn sm ghost" data-act="trainer" data-id="${t.id}">Edit</button></div>`).join('');
+ const tr=S.trainers.map(t=>`<div class="al"><span><b>${E(t.name)}</b><span class="meta" style="display:block">${t.perSession!=null?'$'+E(t.perSession)+'/session · ':''}${t.email?'Signs in as '+E(t.email):'No email yet, so they can’t sign in'}</span></span><span class="sp"></span><button class="btn sm" data-act="preview" data-id="${t.id}">Preview their app</button><button class="btn sm ghost" data-act="trainer" data-id="${t.id}">Edit</button></div>`).join('');
  return `<div class="head"><div><h1>Team</h1><p>Trainers, account access and alert settings.</p></div><button class="btn pri" data-act="trainer">Add trainer</button></div>
  <div class="grid two"><div class="card"><h2 style="font-size:20px">Trainers</h2>${tr||`<div class="empty" style="padding:24px 8px"><p>Add yourself and each trainer. Add their Gmail address so they can sign in. A trainer only sees their own schedule and clients.</p><button class="btn pri" data-act="trainer">Add a trainer</button></div>`}
  <div class="sec">How a trainer gets in</div><ol class="small muted" style="padding-left:18px;margin:0"><li>Add them here with the Gmail address they use.</li><li>Send them the app link.</li><li>They tap Sign in with Google and see only their own day. To remove access, remove the trainer or change the email.</li></ol></div>
@@ -526,6 +526,7 @@ function logForm(o,aid,cid){
  <p style="margin-top:0"><b>${E(cName(client))}</b> · ${a?fDate(a.date)+' '+fTime(a.time):'today'}</p>
  <div class="tabs" role="group" aria-label="Result">${Object.entries(OUT).map(([k,[l]])=>`<button type="button" data-act="pickO" data-o="${k}" aria-pressed="${k===o}">${l}</button>`).join('')}</div>
  <div class="field"><label for="ln">Quick note</label><textarea id="ln" placeholder="What you worked on, how they felt"></textarea></div>
+ <div class="field"><label for="ldr">Drive time to this session (minutes)</label><input id="ldr" type="number" inputmode="numeric" min="0" max="600" step="1" placeholder="e.g. 20"></div>
  <details ${o==='completed'?'':''}><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">Record progress tests</summary>
  <div class="f2" style="margin-top:8px"><div class="field"><label for="pc">Chair stand (reps)</label><input id="pc" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pb">Balance (sec)</label><input id="pb" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pt">Up and Go (sec)</label><input id="pt" type="number" inputmode="decimal" step="any"></div></div></details>
  <button class="btn pri" type="submit" style="margin-top:12px;width:100%">Save · uses 1 session</button></form>`);
@@ -574,7 +575,8 @@ function balanceSheet(cid){
 function trainerForm(t={}){open(t.id?'Edit trainer':'Add trainer',`<form id="tF" data-id="${t.id||''}">
  <div class="field"><label for="tn">Name</label><input id="tn" required value="${E(t.name)}"></div>
  <div class="f2"><div class="field"><label for="tp">Phone</label><input id="tp" type="tel" value="${E(t.phone)}"></div><div class="field"><label for="te">Google email (for sign-in)</label><input id="te" type="email" value="${E(t.email)}" placeholder="name@gmail.com"></div></div>
- <div class="field"><label for="tr">Hourly pay ($)</label><input id="tr" type="number" min="0" step="0.5" value="${E(t.pay??'')}" placeholder="Leave blank for yourself"></div>
+ <div class="f2"><div class="field"><label for="tr">Pay per session ($)</label><input id="tr" type="number" min="0" step="0.5" value="${E(t.perSession??'')}" placeholder="Blank for yourself"></div><div class="field"><label for="tl">Late cancel / no-show pay ($)</label><input id="tl" type="number" min="0" step="0.5" value="${E(t.lateNoShow??'')}" placeholder="0 if unpaid"></div></div>
+ <p class="muted small" style="margin-top:-6px">Travel is added on top: $10 per started 30 minutes of each drive.</p>
  <div class="row"><button class="btn pri" type="submit">${t.id?'Save':'Add trainer'}</button>${t.id?`<button type="button" class="btn ghost danger" data-act="delT" data-id="${t.id}">Remove trainer</button>`:''}</div></form>`)}
 
 
@@ -662,7 +664,7 @@ async function onSubmit(f){const v=id=>$('#'+id)?.value?.trim()??'';
    for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,team}));
    if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');confirmSheet(cid,[...Array(n)].map((_,i)=>addDays(date,7*i)),time,tid,false)}}}
  if(f.id==='lF'){const o=f.dataset.o,aid=f.dataset.a,cid=f.dataset.c;const prog={chair:v('pc'),bal:v('pb'),tug:v('pt')};const hasP=Object.values(prog).some(x=>x!=='');
-  const d={outcome:o,loggedAt:Date.now(),loggedBy:S.me||''},note=v('ln');
+  const d={outcome:o,loggedAt:Date.now(),loggedBy:S.me||''},note=v('ln'),dr=v('ldr');if(dr!==''){const n=Math.round(+dr);if(!(n>=0&&n<=600)){toast('Drive time should be 0 to 600 minutes.');return}d.drive=n}
   if(aid&&byId(S.appts,aid)?.outcome){toast('This session is already logged.');close();return}
   const c=byId(S.clients,cid),team=teamOf(c),id=aid||store.newId('appts');
   const tid=aid?byId(S.appts,aid).trainerId:(mode()==='admin'?(c?.trainerId||''):myT());
@@ -671,10 +673,10 @@ async function onSubmit(f){const v=id=>$('#'+id)?.value?.trim()??'';
    if(note||hasP)await store.set('apptNotes/'+id,{note,prog:hasP?prog:null,clientId:cid,trainerId:tid||'',date:aid?byId(S.appts,aid).date:today(),team});
   });
   if(ok){await log(`Logged ${OUT[o][0]} for ${cName(cid)}`);toast(OUT[o][0]+' logged');derive();balanceSheet(cid)}}
- if(f.id==='tF'){const email=v('te').toLowerCase();const d={name:v('tn'),phone:v('tp'),email},pay=v('tr')===''?null:+v('tr');if(!d.name)return;
+ if(f.id==='tF'){const email=v('te').toLowerCase();const d={name:v('tn'),phone:v('tp'),email},pay={perSession:v('tr')===''?null:+v('tr'),lateNoShow:v('tl')===''?null:+v('tl')};if(!d.name)return;
   const id=f.dataset.id,old=id?byId(S.trainers,id):null;
   if(email===ADMIN){toast('That email is the admin account. Use a different one for the trainer.');return}
-  if(await save(async()=>{let tid=id;if(id)await store.upd('trainers',id,d);else tid=(await store.add('trainers',d)).id;await store.set('trainerPay/'+tid,{pay});
+  if(await save(async()=>{let tid=id;if(id)await store.upd('trainers',id,d);else tid=(await store.add('trainers',d)).id;await store.set('trainerPay/'+tid,pay);
     if(old?.email&&old.email!==email)await store.del('staff',old.email);
     if(email)await store.set('staff/'+email,{trainerId:tid,name:d.name})},'Trainer saved',`${id?'Updated':'Added'} trainer ${d.name}${email?' ('+email+')':''}`))close()}
  if(f.id==='setF'){const d={low:+v('sLow')||0,inactive:+v('sIn')||21,pile:+v('sPile')||2,sign:v('sSign')};await save(()=>store.set('settings/main',d),'Settings saved','Changed alert settings')}
@@ -721,7 +723,7 @@ function start(){
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
 }
 function mergeAppts(){const seen=new Set(),out=[];for(const a of [...S.apptRaw,...S.older]){if(seen.has(a.id))continue;seen.add(a.id);const n=S.noteMap[a.id];out.push(n?{...a,note:n.note??a.note??'',prog:n.prog??a.prog??null}:a)}S.appts=out}
-function mergeTrainers(){S.trainers=S.trainersRaw.map(t=>{const p=S.payMap[t.id];return p&&p.pay!==undefined?{...t,pay:p.pay}:t}).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}
+function mergeTrainers(){S.trainers=S.trainersRaw.map(t=>{const p=S.payMap[t.id];return p?{...t,pay:p.pay,perSession:p.perSession,lateNoShow:p.lateNoShow}:t}).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}
 // Give a client a new access team and copy it onto all their records.
 async function setTeam(cid,team){
  const c=byId(S.clients,cid);if(c&&JSON.stringify([...(c.team||[])].sort())===JSON.stringify([...team].sort()))return;

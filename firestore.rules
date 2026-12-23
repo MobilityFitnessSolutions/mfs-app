@@ -17,6 +17,7 @@ service cloud.firestore {
         && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
         && d.dur is number && d.dur >= 15 && d.dur <= 480
         && (d.get('outcome', null) == null || d.get('outcome', null) in ['completed', 'late', 'noshow'])
+        && (!('drive' in d) || d.drive == null || (d.drive is number && d.drive >= 0 && d.drive <= 600))
         && !('note' in d) && !('prog' in d);
     }
 
@@ -44,6 +45,10 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /trainerPay/{d} {
+      allow read, write: if isAdmin();
+    }
+    // What each package cost. Owner only.
+    match /pkgPrice/{d} {
       allow read, write: if isAdmin();
     }
     match /clients/{d} {

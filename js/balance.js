@@ -44,3 +44,27 @@ export function remainingIn(pkgId, pkgs, appts, opts) {
   const p = b.pk.find(x => x.id === pkgId);
   return p ? p.left : 0;
 }
+
+// ---------- money ----------
+// Which package each session-using appointment drew from (oldest package first). Full history required.
+export function allocate(pkgs, appts) {
+  const pk = [...pkgs].sort(pkgOrder).map(p => ({ ...p, cap: capOf(p), used: 0 }));
+  const used = appts.filter(a => COUNT.includes(a.outcome)).sort(apptOrder);
+  const byAppt = {};
+  let i = 0;
+  for (const a of used) {
+    while (i < pk.length && pk[i].used >= pk[i].cap) i++;
+    if (i < pk.length) { pk[i].used++; byAppt[a.id] = pk[i].id; } else byAppt[a.id] = null;
+  }
+  return { byAppt, pk };
+}
+export const rateOf = p => (p && p.price != null && +p.sessions > 0 ? +p.price / +p.sessions : null);
+// Travel pay: $10 for every started 30 minutes of one drive.
+export const travelPay = (min, per = 10, block = 30) => (+min > 0 ? Math.ceil(+min / block) * per : 0);
+// Trainer pay for one logged session.
+export const sessionPay = (a, t) => {
+  if (!t) return 0;
+  if (a.outcome === 'completed') return +t.perSession || 0;
+  if (a.outcome === 'late' || a.outcome === 'noshow') return +(t.lateNoShow ?? 0) || 0;
+  return 0;
+};

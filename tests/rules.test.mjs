@@ -17,7 +17,8 @@ before(async () => {
     await setDoc(doc(db, 'staff', SAM), { trainerId: 'tS', name: 'Sam' });
     await setDoc(doc(db, 'clientAccess', CLIENT), { clientId: 'c1', name: 'Barb' });
     await setDoc(doc(db, 'trainers', 'tJ'), { name: 'Johnny Calhoun' });
-    await setDoc(doc(db, 'trainerPay', 'tJ'), { pay: 30 });
+    await setDoc(doc(db, 'trainerPay', 'tJ'), { perSession: 40 });
+    await setDoc(doc(db, 'pkgPrice', 'p1'), { price: 900, clientId: 'c1' });
     await setDoc(doc(db, 'clients', 'c1'), { name: 'Barb', trainerId: 'tJ', team: ['tA', 'tJ'], health: 'knee' });
     await setDoc(doc(db, 'clients', 'c2'), { name: 'Frank', trainerId: 'tA', team: ['tA'], health: 'hip' });
     await setDoc(doc(db, 'packages', 'p1'), { clientId: 'c1', sessions: 10, team: ['tA', 'tJ'] });
@@ -116,4 +117,15 @@ test('client app can read trainer first names; strangers cannot', async () => {
   await env.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(), 'pub', 'trainers'), { names: { tJ: 'Johnny' } }));
   await assertSucceeds(getDoc(doc(as(CLIENT), 'pub', 'trainers')));
   await assertFails(getDoc(doc(as(OTHER), 'pub', 'trainers')));
+});
+test('package prices are owner-only', async () => {
+  await assertSucceeds(getDoc(doc(as(ADMIN), 'pkgPrice', 'p1')));
+  await assertFails(getDoc(doc(as(JOHNNY), 'pkgPrice', 'p1')));
+  await assertFails(getDoc(doc(as(CLIENT), 'pkgPrice', 'p1')));
+});
+test('trainer can record drive minutes on own session, within limits', async () => {
+  const db = as(JOHNNY);
+  await assertSucceeds(updateDoc(doc(db, 'appts', 'n1'), { drive: 25 }));
+  await assertFails(updateDoc(doc(db, 'appts', 'n1'), { drive: 'lots' }));
+  await assertFails(updateDoc(doc(db, 'appts', 'n1'), { drive: 900 }));
 });

@@ -60,3 +60,28 @@ test('couples share one package balance', () => {
   const b = calcBalance([P('a', 20, '2026-01-01')], [A('2026-01-02', 'completed'), A('2026-01-02', 'completed', { time: '10:00' })]);
   assert.equal(b.left, 18);
 });
+
+import { allocate, rateOf, travelPay, sessionPay } from '../js/balance.js';
+test('allocation follows FIFO and marks overflow', () => {
+  const pk = [{ id: 'a', sessions: 2, date: '2026-01-01', price: 200 }, { id: 'b', sessions: 2, date: '2026-02-01', price: 300 }];
+  const ap = ['01', '02', '03', '04', '05'].map((d, i) => ({ id: 'x' + i, date: '2026-03-' + d, time: '09:00', outcome: 'completed' }));
+  const { byAppt } = allocate(pk, ap);
+  assert.deepEqual(Object.values(byAppt), ['a', 'a', 'b', 'b', null]);
+  assert.equal(rateOf(pk[0]), 100);
+  assert.equal(rateOf(pk[1]), 150);
+});
+test('closed package stops taking sessions after its used count', () => {
+  const pk = [{ id: 'a', sessions: 10, date: '2026-01-01', closed: true, forfeit: 8 }, { id: 'b', sessions: 10, date: '2026-02-01' }];
+  const ap = [1, 2, 3].map(i => ({ id: 'x' + i, date: '2026-01-0' + i, time: '09:00', outcome: 'completed' }));
+  assert.deepEqual(Object.values(allocate(pk, ap).byAppt), ['a', 'a', 'b']);
+});
+test('travel pay rounds each drive up to 30-minute blocks', () => {
+  assert.deepEqual([0, 1, 15, 30, 31, 50, 60, 61].map(m => travelPay(m)), [0, 10, 10, 10, 20, 20, 20, 30]);
+});
+test('session pay: flat per session, separate late/no-show amount', () => {
+  const t = { perSession: 40, lateNoShow: 20 };
+  assert.equal(sessionPay({ outcome: 'completed' }, t), 40);
+  assert.equal(sessionPay({ outcome: 'noshow' }, t), 20);
+  assert.equal(sessionPay({ outcome: null }, t), 0);
+  assert.equal(sessionPay({ outcome: 'late' }, { perSession: 40 }), 0);
+});
