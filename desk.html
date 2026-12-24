@@ -70,6 +70,16 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 .wk .dh{font-weight:600;font-size:14px;padding:2px 4px 6px;display:flex;justify-content:space-between}.wk .today .dh{color:var(--blue)}
 .ev{border:0;border-left:4px solid var(--band);background:var(--soft);border-radius:7px;padding:5px 7px;text-align:left;cursor:pointer;font-size:13px;line-height:1.3}
 .ev b{display:block;font-weight:600}.ev.done{opacity:.6}.ev.miss{background:var(--redBg)}
+.mgrid{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.mh,.mb{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.mh div{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--line)}
+.mc{min-height:130px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px}
+.mb .mc:nth-child(7n){border-right:0}
+.mc.oom{background:var(--soft)}.mc.oom .mdn{opacity:.45}
+.mdh{display:flex;align-items:center;gap:6px;min-height:26px}.mdn{font-weight:600;font-size:14px;padding:1px 7px;border-radius:999px}
+.mc.today .mdn{background:var(--band);color:#fff}
+.madd{margin-left:auto;min-height:24px;padding:0 8px;opacity:0;transition:opacity .15s}.mc:hover .madd,.madd:focus{opacity:1}
+.mc .ev{padding:3px 6px;font-size:12.5px}.mc .ev b{font-weight:600;white-space:normal;overflow-wrap:anywhere}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog::backdrop{background:rgba(10,20,30,.45)}
@@ -139,7 +149,7 @@ const COLORS=['#1f4e9a','#0f8a7e','#b5651d','#7a3fa0','#c0392b','#2c7a2c'];
 
 /* ---------- state ---------- */
 const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
- got:{},ready:false,panel:null,ptab:'profile',q:'',cf:'active',tf:'',sort:{k:'name',d:1},week:monday(today()),
+ got:{},ready:false,panel:null,ptab:'profile',q:'',cf:'active',tf:'',sort:{k:'name',d:1},week:monday(today()),month:monthStart(today()),cal:(()=>{try{return localStorage.getItem('mfsDeskCal')||'month'}catch{return 'month'}})(),
  range:{k:'month',from:monthStart(today()),to:monthEnd(today())},payRange:{k:'2w',from:addDays(monday(today()),-7),to:addDays(monday(today()),6)},open:{}};
 let D=null; // derived data
 
@@ -331,16 +341,29 @@ P.progress=c=>{
 
 /* ---------- schedule ---------- */
 V.schedule=()=>{
- const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i)),t=today();
- let ap=S.appts.filter(a=>a.date>=ws&&a.date<=days[6]&&!a.cancelled);if(S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
+ const t=today(),month=S.cal==='month';
+ const ev=a=>`<button class="ev ${a.outcome==='completed'?'done':a.outcome?'miss':''}" style="border-left-color:${tColor(a.trainerId)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} · ${E(tName(a.trainerId))}${a.outcome?' · '+OUT[a.outcome][0]:''}"><b>${fTime(a.time)} ${E(cName(a.clientId))}</b>${month?'':`<span class="muted">${E(tName(a.trainerId).split(' ')[0])}${a.outcome?' · '+OUT[a.outcome][0]:''}</span>`}</button>`;
+ let ap=S.appts.filter(a=>!a.cancelled);if(S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
  const unlogged=S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA);
- return `<div class="head"><div><h1>Schedule</h1><p>${fDate(ws,{month:'long',day:'numeric'})} – ${fDate(days[6],{month:'long',day:'numeric',year:'numeric'})}</p></div>
- <div class="row"><button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>
+ let title,body,nav;
+ if(month){
+  const ms=S.month,last=monthEnd(ms),gs=monday(ms),ge=addDays(monday(last),6);const cells=[];for(let d=gs;d<=ge;d=addDays(d,1))cells.push(d);
+  const inM=ap.filter(a=>a.date>=ms&&a.date<=last);
+  title=`${parse(ms).toLocaleDateString(undefined,{month:'long',year:'numeric'})} · ${inM.length} session${inM.length===1?'':'s'}`;
+  nav=`<button class="btn" data-act="mon" data-d="-1" aria-label="Previous month">‹</button><button class="btn" data-act="mon" data-d="0">This month</button><button class="btn" data-act="mon" data-d="1" aria-label="Next month">›</button>`;
+  body=`<div class="mgrid"><div class="mh">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div>${x}</div>`).join('')}</div><div class="mb">${cells.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);const out=d.slice(0,7)!==ms.slice(0,7);
+   return `<div class="mc ${out?'oom':''} ${d===t?'today':''}"><div class="mdh"><span class="mdn">${+d.slice(8)}</span>${l.length?`<span class="muted small">${l.length}</span>`:''}<button class="btn ghost sm madd" data-act="newAppt" data-date="${d}" aria-label="Add on ${fDate(d)}">+</button></div>${l.map(ev).join('')}</div>`}).join('')}</div></div>`;
+ }else{
+  const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i));
+  title=`${fDate(ws,{month:'long',day:'numeric'})} – ${fDate(days[6],{month:'long',day:'numeric',year:'numeric'})}`;
+  nav=`<button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>`;
+  body=`<div class="wk">${days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="col ${d===t?'today':''}"><div class="dh"><span>${fDate(d,{weekday:'short'})}</span><span class="muted">${+d.slice(8)}</span></div>${l.map(ev).join('')}<button class="btn ghost sm" style="margin-top:auto" data-act="newAppt" data-date="${d}">+ Add</button></div>`}).join('')}</div>`;
+ }
+ return `<div class="head"><div><h1>Schedule</h1><p>${title}</p></div>
+ <div class="row"><div class="seg"><button data-act="calv" data-v="month" ${month?'aria-current="true"':''}>Month</button><button data-act="calv" data-v="week" ${!month?'aria-current="true"':''}>Week</button></div>${nav}
  <select id="tfSel" style="width:auto"><option value="">All trainers</option>${S.trainers.map(x=>`<option value="${x.id}" ${S.tf===x.id?'selected':''}>${E(x.name)}</option>`).join('')}</select><button class="btn pri" data-act="newAppt">New appointment</button></div></div>
- <div class="row small" style="margin-bottom:10px;gap:16px">${S.trainers.map(x=>`<span><span class="dot" style="background:${tColor(x.id)}"></span>${E(x.name)}</span>`).join('')}</div>
- <div class="wk">${days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="col ${d===t?'today':''}"><div class="dh"><span>${fDate(d,{weekday:'short'})}</span><span class="muted">${+d.slice(8)}</span></div>
-  ${l.map(a=>`<button class="ev ${a.outcome==='completed'?'done':a.outcome?'miss':''}" style="border-left-color:${tColor(a.trainerId)}" data-act="appt" data-id="${a.id}"><b>${fTime(a.time)} ${E(cName(a.clientId))}</b><span class="muted">${E(tName(a.trainerId).split(' ')[0])}${a.outcome?' · '+OUT[a.outcome][0]:''}</span></button>`).join('')}
-  <button class="btn ghost sm" style="margin-top:auto" data-act="newAppt" data-date="${d}">+ Add</button></div>`}).join('')}</div>
+ <div class="row small" style="margin-bottom:10px;gap:16px">${S.trainers.map(x=>`<span><span class="dot" style="background:${tColor(x.id)}"></span>${E(x.name)}</span>`).join('')}<span class="muted">· Faded = completed, red = late cancel / no-show</span></div>
+ ${body}
  ${unlogged.length?`<div class="card" style="margin-top:16px"><h2>Not logged yet (${unlogged.length})</h2><div class="list">${unlogged.slice(0,30).map(a=>`<div class="it"><span>${fDate(a.date)} ${fTime(a.time)}</span><b>${E(cName(a.clientId))}</b><span class="muted">${E(tName(a.trainerId))}</span><span class="sp"></span><button class="btn sm" data-act="appt" data-id="${a.id}">Open</button></div>`).join('')}</div></div>`:''}`;
 };
 
@@ -445,6 +468,8 @@ const A={
  sort:d=>{S.sort={k:d.k,d:S.sort.k===d.k?-S.sort.d:(['left','rate','earned','owed'].includes(d.k)?-1:1)};render()},
  cf:d=>{S.cf=d.k;render()},
  week:d=>{S.week=+d.d?addDays(S.week,+d.d):monday(today());render()},
+ mon:d=>{S.month=+d.d?monthStart(S.month,+d.d):monthStart(today());render()},
+ calv:d=>{S.cal=d.v;try{localStorage.setItem('mfsDeskCal',d.v)}catch{}render()},
  rng:d=>{const defs=d.w==='m'?RANGES:PAYR,[f,t]=defs[d.k][1]();const R=d.w==='m'?S.range:S.payRange;Object.assign(R,{k:d.k,from:f,to:t});render()},
  newAppt:d=>apptDlg(null,{c:d.c,date:d.date}),
  appt:d=>apptDlg(d.id),
