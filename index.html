@@ -15,7 +15,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f5f8f7,#0c151e);--card:light-dark(#ffffff,#14202b);--ink:light-dark(#12202d,#e7edf1);--mut:light-dark(#5a6b78,#93a4b2);--line:light-dark(#e1e8eb,#22313e);--blue:light-dark(#1f4e9a,#6b9be6);--band:light-dark(#1f4e9a,#132f5c);--sea:light-dark(#23928c,#4cc7bf);--seaBg:light-dark(#e3f4f2,#12302e);--amber:light-dark(#b07800,#f2b84b);--amberBg:light-dark(#fff3d6,#33280f);--red:light-dark(#c23a3a,#f07474);--redBg:light-dark(#fde6e6,#371717);--soft:light-dark(#eef3f6,#1a2834)}
+:root{color-scheme:light dark;--bg:#f5f8f7;--card:#ffffff;--ink:#12202d;--mut:#5a6b78;--line:#e1e8eb;--blue:#1f4e9a;--band:#1f4e9a;--sea:#23928c;--seaBg:#e3f4f2;--amber:#b07800;--amberBg:#fff3d6;--red:#c23a3a;--redBg:#fde6e6;--soft:#eef3f6}
+@media (prefers-color-scheme:dark){.maplink{color:#9cc0ff}:root{--bg:#0c151e;--card:#14202b;--ink:#e7edf1;--mut:#93a4b2;--line:#22313e;--blue:#6b9be6;--band:#132f5c;--sea:#4cc7bf;--seaBg:#12302e;--amber:#f2b84b;--amberBg:#33280f;--red:#f07474;--redBg:#371717;--soft:#1a2834}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -111,7 +112,7 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .tbar button[aria-current] .dot{box-shadow:0 0 0 2px #fff}
 .dayh{display:flex;align-items:baseline;gap:8px}.dayh .addday{margin-left:auto}
 .emptyday{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:64px}.emptyday:hover,.emptyday:active{border-color:var(--sea)}.emptyday .addtxt{color:var(--blue);font-weight:600;font-size:15px}
-.maplink{color:light-dark(#1f4e9a,#9cc0ff);text-decoration:none;font-weight:500}.maplink:hover{text-decoration:underline}
+.maplink{color:#1f4e9a;text-decoration:none;font-weight:500}.maplink:hover{text-decoration:underline}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
 .cal{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .calh,.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}

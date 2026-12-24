@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f3f6f7,#0c151e);--card:light-dark(#ffffff,#14202b);--ink:light-dark(#12202d,#e7edf1);--mut:light-dark(#5a6b78,#93a4b2);--line:light-dark(#e1e8eb,#22313e);--blue:light-dark(#1f4e9a,#7aa6ee);--band:#1f4e9a;--sea:light-dark(#1f8a84,#4cc7bf);--seaBg:light-dark(#e3f4f2,#12302e);--amber:light-dark(#a86f00,#f2b84b);--amberBg:light-dark(#fff3d6,#33280f);--red:light-dark(#c23a3a,#f07474);--redBg:light-dark(#fde6e6,#371717);--soft:light-dark(#eef3f6,#1a2834)}
+:root{color-scheme:light dark;--bg:#f3f6f7;--card:#ffffff;--ink:#12202d;--mut:#5a6b78;--line:#e1e8eb;--blue:#1f4e9a;--band:#1f4e9a;--sea:#1f8a84;--seaBg:#e3f4f2;--amber:#a86f00;--amberBg:#fff3d6;--red:#c23a3a;--redBg:#fde6e6;--soft:#eef3f6}
+@media (prefers-color-scheme:dark){:root{--bg:#0c151e;--card:#14202b;--ink:#e7edf1;--mut:#93a4b2;--line:#22313e;--blue:#7aa6ee;--sea:#4cc7bf;--seaBg:#12302e;--amber:#f2b84b;--amberBg:#33280f;--red:#f07474;--redBg:#371717;--soft:#1a2834}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
@@ -79,10 +80,10 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 .mc.oom{background:var(--soft)}.mc.oom .mdn{opacity:.45}
 .mdh{display:flex;align-items:center;gap:6px;min-height:26px}.mdn{font-weight:600;font-size:14px;padding:1px 7px;border-radius:999px}
 .mc.today .mdn{background:var(--band);color:#fff}
-.madd{margin-left:auto;min-height:24px;padding:0 8px;opacity:0;transition:opacity .15s}.mc:hover .madd,.madd:focus{opacity:1}
+.mc .btn.madd{margin-left:auto;min-height:30px;min-width:30px;padding:0 8px;font-size:20px;font-weight:600;line-height:1;color:var(--blue);opacity:.55;transition:opacity .15s}.mc:hover .btn.madd,.mc .btn.madd:focus{opacity:1;background:var(--soft)}
 .mc .ev{padding:3px 6px;font-size:12.5px}.mc .ev b{font-weight:600;white-space:normal;overflow-wrap:anywhere}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
-dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:#fff;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog::backdrop{background:rgba(10,20,30,.45)}
 .dh2{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}.dh2 h2{flex:1}
 .db{padding:18px 20px}
@@ -438,8 +439,10 @@ function apptDlg(id,def={}){
  ${id?`<p style="margin-top:0"><b>${E(cName(a.clientId))}</b> ${chip(a)}</p>`:`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(S.clients.filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),def.c,'Choose a client')}</select></div>`}
  <div class="f3"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Minutes</label><input id="al" type="number" min="15" max="480" step="15" value="${a.dur||60}"></div></div>
  <div class="f2"><div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>
- ${id?`<div class="field"><label for="ao">Result</label><select id="ao"><option value="">Not logged</option>${Object.entries(OUT).map(([k,[l]])=>`<option value="${k}" ${a.outcome===k?'selected':''}>${l}</option>`).join('')}<option value="cancel" ${a.cancelled?'selected':''}>Cancelled (doesn't use a session)</option></select></div>`:`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,10,12].map(k=>`<option value="${k}">${k===1?'Just once':k+' weeks'}</option>`).join('')}</select></div>`}</div>
- ${id?`<div class="f2"><div class="field"><label for="adr">Drive time (min)</label><input id="adr" type="number" min="0" max="600" value="${a.drive??''}"></div><div></div></div><div class="field"><label for="an">Session note</label><textarea id="an">${E(n.note||'')}</textarea></div>`:''}
+ <div class="field"><label for="ao">Result</label><select id="ao"><option value="">${id?'Not logged':'Not logged yet (upcoming)'}</option>${Object.entries(OUT).map(([k,[l]])=>`<option value="${k}" ${a.outcome===k?'selected':''}>${l}</option>`).join('')}${id?`<option value="cancel" ${a.cancelled?'selected':''}>Cancelled (doesn't use a session)</option>`:''}</select></div></div>
+ <div class="f2"><div class="field"><label for="adr">Drive time (min)</label><input id="adr" type="number" min="0" max="600" value="${a.drive??''}"></div>${id?'<div></div>':`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,10,12].map(k=>`<option value="${k}">${k===1?'Just once':k+' weeks'}</option>`).join('')}</select></div>`}</div>
+ <div class="field"><label for="an">Session note</label><textarea id="an">${E(n.note||'')}</textarea></div>
+ ${id?'':'<p class="small muted" style="margin-top:-4px">For a session that already happened, pick its date, set the Result and drive time, and it is logged straight away.</p>'}
  <div class="row"><button class="btn pri" type="submit">${id?'Save':'Add appointment'}</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delAppt" data-id="${id}">Delete</button>`:''}</div></form>`);
 }
 function trainerDlg(id){const t=id?byId(S.trainers,id):{};
@@ -530,9 +533,12 @@ async function onSubmit(f){const v=id=>f.querySelector('#'+id)?.value?.trim()??'
    const ok=await save(async()=>{const c=byId(S.clients,a.clientId);let team=teamOf(c);if(tid&&!team.includes(tid)){team=uniq([...team,tid]);await setTeam(a.clientId,team)}d.team=team;await store.upd('appts',id,d);
     const old=S.notes[id];if(note||old?.prog){await store.set('apptNotes/'+id,{note,prog:old?.prog||null,clientId:a.clientId,trainerId:tid,date,team})}else if(old)await store.del('apptNotes',id)},'Saved',`Edited ${cName(a.clientId)}'s appointment on ${fDate(date)}`);
    if(ok)closeDlg()}
-  else{const cid=v('ac');if(!cid){toast('Choose a client');return}const n=+v('ar')||1,c=byId(S.clients,cid);let team=teamOf(c),ok=true;
+  else{const cid=v('ac');if(!cid){toast('Choose a client');return}const n=+v('ar')||1,c=byId(S.clients,cid),o=v('ao'),dr=v('adr'),note=v('an');let team=teamOf(c),ok=true;
+   if((o||dr!==''||note)&&n>1){toast('A result, drive time or note can only be added to a single session. Set Repeat to "Just once".');return}
+   let drive=null;if(dr!==''){drive=Math.round(+dr);if(!(drive>=0&&drive<=600)){toast('Drive time should be 0 to 600 minutes.');return}}
    if(tid&&!team.includes(tid)){team=uniq([...team,tid]);ok=await save(()=>setTeam(cid,team))}
-   for(let i=0;i<n&&ok;i++)ok=await save(()=>store.add('appts',{clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:null,cancelled:false,team}));
+   for(let i=0;i<n&&ok;i++){const aid=store.newId('appts');const rec={clientId:cid,trainerId:tid,date:addDays(date,7*i),time,dur,outcome:o||null,cancelled:false,team};if(o){rec.loggedAt=Date.now();rec.loggedBy=S.uid}if(drive!=null)rec.drive=drive;
+    ok=await save(async()=>{await store.add('appts',rec,aid);if(note)await store.set('apptNotes/'+aid,{note,prog:null,clientId:cid,trainerId:tid,date,team})})}
    if(ok){await log(`Scheduled ${cName(cid)} with ${tName(tid)}, ${fDate(date)} ${fTime(time)}${n>1?`, weekly × ${n}`:''}`);toast(n>1?`${n} appointments added`:'Appointment added');closeDlg()}}}
  if(f.id==='tF'){const id=f.dataset.id,email=v('te').toLowerCase(),d={name:v('tn'),phone:v('tp'),email},pay={perSession:v('tr')===''?null:+v('tr'),lateNoShow:v('tl')===''?null:+v('tl')};if(!d.name)return;
   if(email===ADMIN){toast('That email is the admin account. Leave it blank for yourself.');return}const old=id?byId(S.trainers,id):null;
