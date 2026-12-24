@@ -47,6 +47,10 @@ service cloud.firestore {
     match /trainerPay/{d} {
       allow read, write: if isAdmin();
     }
+    // Each client's rate per session. Owner only.
+    match /clientRate/{d} {
+      allow read, write: if isAdmin();
+    }
     // What each package cost. Owner only.
     match /pkgPrice/{d} {
       allow read, write: if isAdmin();

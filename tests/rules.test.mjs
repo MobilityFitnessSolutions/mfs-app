@@ -19,6 +19,7 @@ before(async () => {
     await setDoc(doc(db, 'trainers', 'tJ'), { name: 'Johnny Calhoun' });
     await setDoc(doc(db, 'trainerPay', 'tJ'), { perSession: 40 });
     await setDoc(doc(db, 'pkgPrice', 'p1'), { price: 900, clientId: 'c1' });
+    await setDoc(doc(db, 'clientRate', 'c1'), { rate: 95 });
     await setDoc(doc(db, 'clients', 'c1'), { name: 'Barb', trainerId: 'tJ', team: ['tA', 'tJ'], health: 'knee' });
     await setDoc(doc(db, 'clients', 'c2'), { name: 'Frank', trainerId: 'tA', team: ['tA'], health: 'hip' });
     await setDoc(doc(db, 'packages', 'p1'), { clientId: 'c1', sessions: 10, team: ['tA', 'tJ'] });
@@ -128,4 +129,10 @@ test('trainer can record drive minutes on own session, within limits', async () 
   await assertSucceeds(updateDoc(doc(db, 'appts', 'n1'), { drive: 25 }));
   await assertFails(updateDoc(doc(db, 'appts', 'n1'), { drive: 'lots' }));
   await assertFails(updateDoc(doc(db, 'appts', 'n1'), { drive: 900 }));
+});
+test('client rates are owner-only', async () => {
+  await assertSucceeds(getDoc(doc(as(ADMIN), 'clientRate', 'c1')));
+  await assertFails(getDoc(doc(as(JOHNNY), 'clientRate', 'c1')));
+  await assertFails(getDoc(doc(as(CLIENT), 'clientRate', 'c1')));
+  await assertFails(setDoc(doc(as(JOHNNY), 'clientRate', 'c1'), { rate: 1 }));
 });

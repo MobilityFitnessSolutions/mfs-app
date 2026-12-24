@@ -150,7 +150,7 @@ const sortA=(a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.tim
 const COLORS=['#1f4e9a','#0f8a7e','#b5651d','#7a3fa0','#c0392b','#2c7a2c'];
 
 /* ---------- state ---------- */
-const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
+const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},rates:{},appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
  got:{},ready:false,panel:null,ptab:'profile',q:'',cf:'active',tf:'',sort:{k:'name',d:1},week:monday(today()),month:monthStart(today()),cal:(()=>{try{return localStorage.getItem('mfsDeskCal')||'month'}catch{return 'month'}})(),
  range:{k:'month',from:monthStart(today()),to:monthEnd(today())},payRange:{k:'2w',from:addDays(monday(today()),-7),to:addDays(monday(today()),6)},open:{}};
 let D=null; // derived data
@@ -193,7 +193,8 @@ const driveOpts=sel=>{const v=sel==null||sel===''?'':Math.ceil(+sel/30)*30;retur
 /* ---------- derived data ---------- */
 function derive(){
  const pkByC={},apByC={};
- for(const p of S.packages){const pr=S.prices[p.id];(pkByC[p.clientId]=pkByC[p.clientId]||[]).push(pr&&pr.price!=null?{...p,price:pr.price}:p)}
+ const cRate=id=>{const r=S.rates[id];return r==null||r===''?null:+r};
+ for(const p of S.packages){const pr=S.prices[p.id],r=cRate(p.clientId);const x=pr&&pr.price!=null?{...p,price:+pr.price,own:true}:r!=null?{...p,price:r*(+p.sessions||0),fromRate:true}:p;(pkByC[p.clientId]=pkByC[p.clientId]||[]).push(x)}
  for(const a of S.appts)(apByC[a.clientId]=apByC[a.clientId]||[]).push(a);
  const bal={},pkgOf={},led=[],cash=[];
  const pkgIndex={};
@@ -208,8 +209,8 @@ function derive(){
   led.push({kind:'session',date:a.date,clientId:a.clientId,trainerId:a.trainerId||'',appt:a,pkgId:pid,rev:r,pay:sessionPay(a,t),travel:travelPay(a.drive),unpriced:r==null})}
  for(const p of Object.values(pkgIndex)){if(p.closed&&+p.forfeit>0){const r=rateOf(p);led.push({kind:'forfeit',date:p.closedAt||p.date,clientId:p.clientId,trainerId:'',rev:r==null?null:r*p.forfeit,pay:0,travel:0,unpriced:r==null,n:+p.forfeit})}}
  const owed=c=>{let s=0,unk=0;for(const p of (bal[c]?.pk||[])){if(p.closed||p.left<=0)continue;const r=rateOf(p);if(r==null)unk+=p.left;else s+=p.left*r}return{s,unk}};
- const lastRate=c=>{const pk=(pkByC[c]||[]).filter(p=>rateOf(p)!=null).sort((a,b)=>(b.date||'').localeCompare(a.date||''));return pk.length?rateOf(pk[0]):null};
- D={bal,pkgOf,pkgIndex,led,cash,owed,lastRate,pkByC,apByC};
+ const lastRate=c=>{if(cRate(c)!=null)return cRate(c);const pk=(pkByC[c]||[]).filter(p=>rateOf(p)!=null).sort((a,b)=>(b.date||'').localeCompare(a.date||''));return pk.length?rateOf(pk[0]):null};
+ D={bal,pkgOf,pkgIndex,led,cash,owed,lastRate,pkByC,apByC,cRate};
 }
 const inR=(d,r)=>d&&d>=r.from&&d<=r.to;
 function sum(rows){return rows.reduce((s,x)=>({n:s.n+(x.kind==='session'?1:0),rev:s.rev+(x.rev||0),pay:s.pay+(x.pay||0),travel:s.travel+(x.travel||0),unp:s.unp+(x.unpriced?1:0)}),{n:0,rev:0,pay:0,travel:0,unp:0})}
@@ -244,7 +245,8 @@ V.overview=()=>{
  const low=act.filter(c=>D.bal[c.id].left<=S.settings.low).sort((a,b)=>D.bal[a.id].left-D.bal[b.id].left);
  const unlogged=S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA);
  const quiet=act.filter(c=>{const l=D.bal[c.id].last;return l&&(parse(t)-parse(l))/864e5>S.settings.inactive});
- const unpricedPk=S.packages.filter(p=>!S.prices[p.id]||S.prices[p.id].price==null);
+ const unpricedPk=S.packages.filter(p=>(!S.prices[p.id]||S.prices[p.id].price==null)&&D.cRate(p.clientId)==null);
+ const noRate=[...new Set(unpricedPk.map(p=>p.clientId))];
  // 12-month chart
  const months=[...Array(12)].map((_,i)=>monthStart(t,i-11).slice(0,7));
  const earnedBy=k=>D.led.filter(x=>x.date?.slice(0,7)===k).reduce((s,x)=>s+(x.rev||0),0);
@@ -264,7 +266,7 @@ V.overview=()=>{
   <div class="card"><div class="row"><h2>Last 12 months</h2><span class="sp"></span><div class="legend"><span><i style="background:var(--band)"></i>Earned</span><span><i style="background:var(--sea)"></i>Cash collected</span></div></div>
    <div class="bars" role="img" aria-label="Earned revenue and cash collected by month">${ser.map(x=>`<div class="m" title="${mLabel(x.k)}: earned ${money(x.e)}, cash ${money(x.c)}"><div class="pair"><i style="height:${x.e/mx*100}%;background:var(--band)"></i><i style="height:${x.c/mx*100}%;background:var(--sea)"></i></div><small>${mLabel(x.k).split(' ')[0]}</small></div>`).join('')}</div></div>
   <div class="card"><h2>Needs attention</h2><div class="list" style="margin-top:8px">
-   ${unpricedPk.length?`<div class="it"><span class="chip warn">Prices</span><span>${unpricedPk.length} package${unpricedPk.length>1?'s have':' has'} no price</span><span class="sp"></span><button class="btn sm" data-act="nav" data-v="clients">Fix</button></div>`:''}
+   ${noRate.length?`<div class="it"><span class="chip warn">Rates</span><span>${noRate.length} client${noRate.length>1?'s need':' needs'} a rate per session</span><span class="sp"></span><button class="btn sm" data-act="nav" data-v="clients">Set rates</button></div>`:''}
    ${unlogged.length?`<div class="it"><span class="chip bad">Unlogged</span><span>${unlogged.length} past session${unlogged.length>1?'s':''}</span><span class="sp"></span><button class="btn sm" data-act="nav" data-v="schedule">Review</button></div>`:''}
    ${low.slice(0,8).map(c=>`<div class="it"><span class="chip ${D.bal[c.id].left<=0?'bad':'warn'}">${D.bal[c.id].left} left</span><span>${E(c.name)}</span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${c.id}">Open</button></div>`).join('')}
    ${quiet.slice(0,5).map(c=>`<div class="it"><span class="chip neutral">Quiet</span><span>${E(c.name)}</span><span class="muted small">last ${fDate(D.bal[c.id].last,{month:'short',day:'numeric'})}</span><span class="sp"></span><button class="btn sm" data-act="client" data-id="${c.id}">Open</button></div>`).join('')}
@@ -280,14 +282,14 @@ V.clients=()=>{
  if(S.tf)cl=cl.filter(c=>c.trainerId===S.tf);
  const q=S.q.trim().toLowerCase();if(q)cl=cl.filter(c=>[c.name,c.phone,c.email,c.address,c.notes].join(' ').toLowerCase().includes(q));
  const life=c=>D.led.filter(x=>x.clientId===c.id).reduce((s,x)=>s+(x.rev||0),0);
- const cols=[['name','Client',c=>c.name.toLowerCase()],['trainer','Trainer',c=>tName(c.trainerId)],['status','Status',c=>c.status||'active'],['left','Left',c=>D.bal[c.id].left,1],['last','Last session',c=>D.bal[c.id].last||''],['rate','Rate',c=>D.lastRate(c.id)??-1,1],['earned','Earned (all time)',life,1],['owed','Prepaid owed',c=>D.owed(c.id).s,1]];
+ const cols=[['name','Client',c=>c.name.toLowerCase()],['trainer','Trainer',c=>tName(c.trainerId)],['status','Status',c=>c.status||'active'],['left','Left',c=>D.bal[c.id].left,1],['last','Last session',c=>D.bal[c.id].last||''],['rate','Rate / session',c=>D.lastRate(c.id)??-1,1],['earned','Earned (all time)',life,1],['owed','Prepaid owed',c=>D.owed(c.id).s,1]];
  const sc=cols.find(x=>x[0]===S.sort.k)||cols[0];cl.sort((a,b)=>{const x=sc[2](a),y=sc[2](b);return (x>y?1:x<y?-1:0)*S.sort.d});
  return `<div class="head"><div><h1>Clients</h1><p>${cl.length} shown. Click a row to view and edit everything about that client.</p></div><div class="row"><button class="btn" data-act="export" data-x="clients">Export CSV</button><button class="btn pri" data-act="newClient">Add client</button></div></div>
  <div class="card"><div class="row" style="margin-bottom:12px"><input id="q" type="search" placeholder="Search name, phone, email, address, notes   ( / )" value="${E(S.q)}" style="max-width:380px">
   <div class="seg">${['active','paused','former','all'].map(k=>`<button data-act="cf" data-k="${k}" ${S.cf===k?'aria-current="true"':''}>${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>
   <select id="tfSel" style="width:auto"><option value="">All trainers</option>${S.trainers.map(t=>`<option value="${t.id}" ${S.tf===t.id?'selected':''}>${E(t.name)}</option>`).join('')}</select></div>
  <div class="scroll"><table><thead><tr>${cols.map(([k,l,,n])=>`<th class="sort ${n?'n':''}" data-act="sort" data-k="${k}">${l}${S.sort.k===k?(S.sort.d>0?' ▲':' ▼'):''}</th>`).join('')}<th>Phone</th></tr></thead><tbody>
- ${cl.map(c=>{const b=D.bal[c.id],o=D.owed(c.id),r=D.lastRate(c.id);return `<tr class="click ${S.panel?.id===c.id?'sel':''}" data-act="client" data-id="${c.id}"><td><b>${E(c.name)}</b></td><td><span class="dot" style="background:${tColor(c.trainerId)}"></span>${E(tName(c.trainerId))}</td><td>${E(c.status||'active')}</td><td class="n"><span class="chip ${b.left<=0?'bad':b.left<=S.settings.low?'warn':'ok'}">${b.left}</span></td><td>${b.last?fDate(b.last):'—'}</td><td class="n">${r==null?'<span class="muted">—</span>':money2(r)}</td><td class="n">${money(life(c))}</td><td class="n">${money(o.s)}${o.unk?` <span class="muted small">+${o.unk} unpriced</span>`:''}</td><td>${E(c.phone||'')}</td></tr>`}).join('')||'<tr><td colspan="9" class="empty">No clients match.</td></tr>'}
+ ${cl.map(c=>{const b=D.bal[c.id],o=D.owed(c.id),r=D.lastRate(c.id);return `<tr class="click ${S.panel?.id===c.id?'sel':''}" data-act="client" data-id="${c.id}"><td><b>${E(c.name)}</b></td><td><span class="dot" style="background:${tColor(c.trainerId)}"></span>${E(tName(c.trainerId))}</td><td>${E(c.status||'active')}</td><td class="n"><span class="chip ${b.left<=0?'bad':b.left<=S.settings.low?'warn':'ok'}">${b.left}</span></td><td>${b.last?fDate(b.last):'—'}</td><td class="n"><input class="inl" type="number" min="0" step="0.01" data-crate="${c.id}" value="${D.cRate(c.id)??''}" placeholder="${r==null?'$':E(Math.round(r*100)/100)}" aria-label="Rate per session for ${E(c.name)}" title="Rate per session"></td><td class="n">${money(life(c))}</td><td class="n">${money(o.s)}${o.unk?` <span class="muted small">+${o.unk} unpriced</span>`:''}</td><td>${E(c.phone||'')}</td></tr>`}).join('')||'<tr><td colspan="9" class="empty">No clients match.</td></tr>'}
  </tbody></table></div></div>`;
 };
 
@@ -319,14 +321,18 @@ const clientFields=c=>`
  <div class="field"><label for="co">Notes</label><textarea id="co">${E(c.notes)}</textarea></div>`;
 P.profile=c=>`<form id="cF" data-id="${c.id}">${clientFields(c)}<div class="row"><button class="btn pri" type="submit">Save changes</button><button class="btn" type="button" data-act="newAppt" data-c="${c.id}">Schedule</button><span class="sp"></span><button class="btn ghost danger" type="button" data-act="delClient" data-id="${c.id}">Delete client</button></div></form>`;
 P.packages=c=>{
- const pk=(D.pkByC[c.id]||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));const al=D.bal[c.id].pk;
- return `<div class="list">${pk.map(p=>{const a=al.find(x=>x.id===p.id)||{used:0,left:0,cap:+p.sessions};const r=rateOf(p);
+ const pk=(D.pkByC[c.id]||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));const al=D.bal[c.id].pk,cr=D.cRate(c.id);
+ return `<div class="card" style="background:var(--soft);border:0;margin-bottom:14px"><div class="row"><label for="crate" style="font-weight:600">Rate per session</label><input id="crate" data-crate="${c.id}" type="number" min="0" step="0.01" value="${cr??''}" placeholder="e.g. 95" style="width:120px"><span class="sp"></span></div>
+ <p class="small muted" style="margin:6px 0 0">Every package without its own price is valued at this rate × its sessions. Revenue, prepaid owed and profit all follow from it.</p></div>
+ <div class="list">${pk.map(p=>{const a=al.find(x=>x.id===p.id)||{used:0,left:0,cap:+p.sessions};const r=rateOf(p);
   return `<div class="it" style="display:block"><div class="row"><b>${E(p.sessions)} sessions</b><span class="muted small">bought ${fDate(p.date)}</span><span class="sp"></span>${p.closed?`<span class="chip neutral">Closed${+p.forfeit?` · ${p.forfeit} forfeited`:''}</span>`:`<span class="small">${a.used} used · ${a.left} left</span>`}</div>
-  <div class="row" style="margin-top:6px"><label class="small muted" for="pp-${p.id}">Price paid</label><input class="inl" id="pp-${p.id}" data-price="${p.id}" type="number" min="0" step="0.01" value="${p.price??''}" placeholder="$"><span class="small muted">${r==null?'No price yet':money2(r)+' per session'}</span><span class="sp"></span>
+  <div class="row" style="margin-top:6px"><span class="small">${r==null?'<span class="muted">No rate or price yet</span>':`<b>${money2(p.price)}</b> <span class="muted">(${money2(r)}/session${p.fromRate?', from client rate':', own price'})</span>`}</span><span class="sp"></span>
+  <details style="display:inline"><summary class="small muted">Own price</summary><div class="row" style="margin-top:6px"><input class="inl" id="pp-${p.id}" data-price="${p.id}" type="number" min="0" step="0.01" value="${p.own?p.price:''}" placeholder="total $" style="width:110px"><span class="small muted">Blank = use client rate</span></div></details>
   ${p.closed?`<button class="btn sm ghost" data-act="reopenPkg" data-id="${p.id}">Reopen</button>`:`<button class="btn sm ghost danger" data-act="closePkg" data-id="${p.id}">${a.left>0?`Close (forfeit ${a.left})`:'Close'}</button>`}</div>${p.note?`<div class="small muted">${E(p.note)}</div>`:''}</div>`}).join('')||'<p class="muted">No packages yet.</p>'}</div>
  <h3 style="margin:18px 0 10px">Add a package</h3>
- <form id="pF" data-c="${c.id}"><div class="f3"><div class="field"><label for="ps">Sessions</label><input id="ps" type="number" min="1" required value="10"></div><div class="field"><label for="pd">Purchased on</label><input id="pd" type="date" value="${today()}"></div><div class="field"><label for="pprice">Price paid ($)</label><input id="pprice" type="number" min="0" step="0.01" placeholder="e.g. 950"></div></div>
- <div class="field"><label for="pn">Note</label><input id="pn" placeholder="Optional, e.g. includes travel; paid by check"></div><button class="btn pri" type="submit">Add package</button></form>`;
+ <form id="pF" data-c="${c.id}"><div class="f3"><div class="field"><label for="ps">Sessions</label><input id="ps" type="number" min="1" required value="10"></div><div class="field"><label for="pd">Purchased on</label><input id="pd" type="date" value="${today()}"></div><div class="field"><label for="prate">Rate per session ($)</label><input id="prate" type="number" min="0" step="0.01" value="${cr??''}" placeholder="e.g. 95"></div></div>
+ <p class="small" id="ptotal" style="margin:-4px 0 10px">${cr!=null?`Total: <b>${money2(cr*10)}</b>`:'Enter a rate to see the total.'}</p>
+ <div class="field"><label for="pn">Note</label><input id="pn" placeholder="Optional, e.g. paid by check"></div><button class="btn pri" type="submit">Add package</button></form>`;
 };
 P.sessions=c=>{
  const ap=(D.apByC[c.id]||[]).slice().sort(sortA).reverse();
@@ -384,7 +390,7 @@ V.money=()=>{
  const prof=r=>r.rev-r.pay-r.travel;
  S._money={mRows,byC,byT};
  return `<div class="head"><div><h1>Money</h1><p>Revenue is earned when a session is used (completed, late cancel or no-show) at that package's rate. Cash is counted when a package is bought.</p></div>${rangeBar(R,'m',RANGES)}</div>
- ${tot.unp?`<div class="msg warn" style="margin-bottom:14px">${tot.unp} session${tot.unp>1?'s':''} in this range came from packages without a price, so they show $0. Add prices on each client's Packages tab.</div>`:''}
+ ${tot.unp?`<div class="msg warn" style="margin-bottom:14px">${tot.unp} session${tot.unp>1?'s':''} in this range came from packages without a price, so they show $0. Set each client's rate per session in the Clients table.</div>`:''}
  <div class="kpis"><div class="kpi"><span>Revenue earned</span><b>${money(tot.rev)}</b><small>${tot.n} sessions${forf?` · incl. ${money(forf)} forfeited`:''}</small></div>
   <div class="kpi"><span>Cash collected</span><b>${money(cashT)}</b><small>${cashR.length} package${cashR.length===1?'':'s'} sold</small></div>
   <div class="kpi"><span>Trainer pay</span><b>${money(tot.pay)}</b><small>Per-session pay</small></div>
@@ -483,7 +489,7 @@ const A={
  trainer:d=>trainerDlg(d.id),
  dclose:()=>closeDlg(),
  export:d=>doExport(d.x),
- newClient:()=>openDlg('Add client',`<form id="cF">${clientFields({})}<div class="f2"><div class="field"><label for="cpk">Starting package (sessions)</label><input id="cpk" type="number" min="0" placeholder="Optional"></div><div class="field"><label for="cpp">Price paid ($)</label><input id="cpp" type="number" min="0" step="0.01" placeholder="Optional"></div></div><button class="btn pri" type="submit">Add client</button></form>`),
+ newClient:()=>openDlg('Add client',`<form id="cF">${clientFields({})}<div class="f2"><div class="field"><label for="cpk">Starting package (sessions)</label><input id="cpk" type="number" min="0" placeholder="Optional"></div><div class="field"><label for="cpp">Rate per session ($)</label><input id="cpp" type="number" min="0" step="0.01" placeholder="e.g. 95"></div></div><button class="btn pri" type="submit">Add client</button></form>`),
  closePkg:async d=>{const p=D.pkgIndex[d.id];const a=D.bal[p.clientId].pk.find(x=>x.id===d.id);const f=Math.max(0,a?a.left:0);
   const b=$(`[data-act=closePkg][data-id="${d.id}"]`);if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=f?`Click again: forfeit ${f}`:'Click again to close';return}
   await save(()=>store.upd('packages',d.id,{closed:true,forfeit:f,closedAt:today()}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}${f?` (forfeited ${f})`:''}`)},
@@ -497,13 +503,15 @@ const A={
  signin:async()=>{const p=new GoogleAuthProvider();p.setCustomParameters({prompt:'select_account'});try{await signInWithPopup(auth,p)}catch(e){const c=e?.code||'';if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')return;toast(c==='auth/popup-blocked'?'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.':'Sign-in could not open in this browser. Try Chrome or Edge.')}},
  signout:async()=>{await signOut(auth)},
 };
-document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=A[el.dataset.act];if(!f)return;e.preventDefault();if(el.dataset.busy)return;const r=f({...el.dataset});if(r&&r.then){el.dataset.busy='1';r.finally(()=>delete el.dataset.busy)}});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;if(el.tagName==='TR'&&e.target.closest('input,select,textarea,button:not([data-act])'))return;const f=A[el.dataset.act];if(!f)return;e.preventDefault();if(el.dataset.busy)return;const r=f({...el.dataset});if(r&&r.then){el.dataset.busy='1';r.finally(()=>delete el.dataset.busy)}});
 document.addEventListener('toggle',e=>{const k=e.target?.dataset?.open;if(k)S.open[k]=e.target.open},true);
-document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const q=$('#q');if(q){q.focus();q.setSelectionRange(pos,pos)}}});
+document.addEventListener('input',e=>{if(e.target.id==='ps'||e.target.id==='prate'){const n=+($('#ps')?.value||0),r=$('#prate')?.value;const t=$('#ptotal');if(t)t.innerHTML=r!==''&&n>0?`Total: <b>${money2(n*+r)}</b>`:'Enter a rate to see the total.'}if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;render();const q=$('#q');if(q){q.focus();q.setSelectionRange(pos,pos)}}});
 document.addEventListener('change',async e=>{const el=e.target,id=el.id;
  if(id==='tfSel'){S.tf=el.value;render()}
  if(id==='mFrom'||id==='mTo'){S.range[id==='mFrom'?'from':'to']=el.value;S.range.k='';render()}
  if(id==='pFrom'||id==='pTo'){S.payRange[id==='pFrom'?'from':'to']=el.value;S.payRange.k='';render()}
+ if(el.dataset.crate){const cid=el.dataset.crate,v=el.value===''?null:+el.value;if(v!=null&&!(v>=0)){toast('Enter a rate of $0 or more.');return}
+  await save(()=>store.set('clientRate/'+cid,{rate:v}),v==null?'Rate cleared':'Rate saved',`Set ${cName(cid)}'s rate to ${v==null?'(none)':money2(v)} per session`)}
  if(el.dataset.price){const pid=el.dataset.price,p=D.pkgIndex[pid],v=el.value===''?null:+el.value;if(v!=null&&!(v>=0)){toast('Enter a price of $0 or more.');return}
   await save(()=>store.set('pkgPrice/'+pid,{price:v,clientId:p.clientId}),'Price saved',`Set price ${v==null?'(cleared)':money2(v)} on a ${p.sessions}-session package for ${cName(p.clientId)}`)}
  if(el.dataset.drive){const aid=el.dataset.drive,a=byId(S.appts,aid),v=el.value===''?null:Math.round(+el.value);if(v!=null&&!(v>=0&&v<=600)){toast('Drive time should be 0 to 600 minutes.');return}
@@ -524,10 +532,10 @@ async function onSubmit(f){const v=id=>f.querySelector('#'+id)?.value?.trim()??'
   d.access=acc;const id=f.dataset.id,prev=id?byId(S.clients,id):null,team=uniq([...(prev?.team||[]),d.trainerId]);
   const syncAcc=async(cid,old)=>{for(const x of old)if(!acc.includes(x))await store.del('clientAccess',x);for(const x of acc)await store.set('clientAccess/'+x,{clientId:cid,name:d.name})};
   if(id){await save(async()=>{await store.upd('clients',id,d);await syncAcc(id,prev?.access||[]);await setTeam(id,team)},'Client saved',`Updated client ${d.name}`)}
-  else{let ref;const ok=await save(async()=>{ref=await store.add('clients',{...d,team});await syncAcc(ref.id,[])},'Client added',`Added client ${d.name}`);
-   if(ok&&+v('cpk')>0){const pid=store.newId('packages');await save(async()=>{await store.add('packages',{clientId:ref.id,sessions:+v('cpk'),date:today(),note:'',closed:false,team},pid);if(v('cpp')!=='')await store.set('pkgPrice/'+pid,{price:+v('cpp'),clientId:ref.id})},null,`Loaded a ${+v('cpk')}-session package for ${d.name}`)}
+  else{let ref;const ok=await save(async()=>{ref=await store.add('clients',{...d,team});await syncAcc(ref.id,[]);if(v('cpp')!=='')await store.set('clientRate/'+ref.id,{rate:+v('cpp')})},'Client added',`Added client ${d.name}`);
+   if(ok&&+v('cpk')>0){const pid=store.newId('packages');await save(async()=>{await store.add('packages',{clientId:ref.id,sessions:+v('cpk'),date:today(),note:'',closed:false,team},pid)},null,`Loaded a ${+v('cpk')}-session package for ${d.name}`)}
    if(ok){closeDlg();S.panel={id:ref.id};S.ptab='profile';S.view='clients';render()}}}
- if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps'),price=v('pprice');if(!(n>0))return;const c=byId(S.clients,cid),pid=store.newId('packages');
+ if(f.id==='pF'){const cid=f.dataset.c,n=+v('ps'),rate=v('prate');if(!(n>0))return;const price=rate===''?'':String(Math.round(n*+rate*100)/100);const c=byId(S.clients,cid),pid=store.newId('packages');if(rate!==''&&D.cRate(cid)==null)await store.set('clientRate/'+cid,{rate:+rate});
   if(await save(async()=>{await store.add('packages',{clientId:cid,sessions:n,date:v('pd')||today(),note:v('pn'),closed:false,team:teamOf(c)},pid);if(price!=='')await store.set('pkgPrice/'+pid,{price:+price,clientId:cid})},'Package added',`Loaded a ${n}-session package for ${cName(cid)}${price!==''?' at '+money2(+price):''}`))f.reset()}
  if(f.id==='aF'){const id=f.dataset.id,date=v('ad'),time=v('ah'),dur=+v('al')||60,tid=v('at');
   if(id){const a=byId(S.appts,id),o=v('ao'),dr=v('adr'),note=v('an');const d={date,time,dur,trainerId:tid};
@@ -552,7 +560,7 @@ async function onSubmit(f){const v=id=>f.querySelector('#'+id)?.value?.trim()??'
 
 /* ---------- boot ---------- */
 function start(){
- const need=['trainers','pay','clients','packages','prices','appts','notes','settings'];
+ const need=['trainers','pay','clients','packages','prices','rates','appts','notes','settings'];
  const done=k=>{S.got[k]=true;if(!S.ready&&need.every(n=>S.got[n]))S.ready=true;render()};
  const mergeT=()=>{S.trainers=(S.raw.trainers||[]).map(t=>({...t,...(S.pay[t.id]||{})})).sort((a,b)=>(a.name||'').localeCompare(b.name||''))};
  store.sub('trainers',d=>{S.raw.trainers=d;mergeT();done('trainers')});
@@ -560,6 +568,7 @@ function start(){
  store.sub('clients',d=>{S.clients=d;done('clients')});
  store.sub('packages',d=>{S.packages=d;done('packages')});
  store.sub('pkgPrice',d=>{S.prices=Object.fromEntries(d.map(x=>[x.id,x]));done('prices')});
+ store.sub('clientRate',d=>{S.rates=Object.fromEntries(d.map(x=>[x.id,x.rate]));done('rates')});
  store.sub('appts',d=>{S.appts=d;done('appts')});
  store.sub('apptNotes',d=>{S.notes=Object.fromEntries(d.map(x=>[x.id,x]));done('notes')});
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
