@@ -268,6 +268,9 @@ const seenBtn=k=>`<button class="btn sm ghost" data-act="dismiss" data-k="${E(k)
 const mapUrl=a=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(a);
 const mapLink=(a,empty='No address on file')=>a?`<a class="maplink" href="${mapUrl(a)}" target="_blank" rel="noopener">📍 ${E(a)}</a>`:E(empty);
 const telLink=(p,empty='No phone')=>{const t=String(p||'').replace(/[^\d+]/g,'');return t?`<a class="maplink" href="tel:${E(t)}">${E(p)}</a>`:E(empty)};
+const DRIVE=[30,60,90,120,150,180,210,240];
+const hrsLabel=m=>{const h=m/60;return (h===0.5?'½':Number.isInteger(h)?String(h):Math.floor(h)+'½')+(h<=1?' hr':' hrs')};
+const driveOpts=sel=>{const v=sel==null||sel===''?'':Math.ceil(+sel/30)*30;return `<option value="">None / not entered</option>${DRIVE.map(m=>`<option value="${m}" ${v===m?'selected':''}>${hrsLabel(m)} · $${m/3}</option>`).join('')}${v&&!DRIVE.includes(v)?`<option value="${v}" selected>${hrsLabel(v)} · $${v/3}</option>`:''}`};
 const leftTag=id=>{const l=S.cred[id]?.left??0;const c=l<=0?'bad':l<=S.settings.low?'warn':'ok';const txt=l<0?`Owes ${-l}`:l===1?'1 left':`${l} left`;return `<span class="left ${c}">${txt}</span>`};
 
 /* ---------- roles ---------- */
@@ -517,7 +520,7 @@ function apptForm(a={},cid,def={}){
  open(a.id?'Reschedule':'New appointment',`<form id="aF" data-id="${a.id||''}">
  ${admin?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt([...S.clients].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),a.clientId||cid,'Choose a client')}</select></div>
  <div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||def.trainer||c?.trainerId,'Unassigned')}</select></div>`:trainerNew?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(myList,cid,'Choose a client')}</select></div>`:`<p style="margin-top:0"><b>${E(c?.name)}</b></p>`}
- <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||def.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||def.dur||60}"></div>${repeat}</div>
+ <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" step="900" required value="${a.time||def.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||def.dur||60}"></div>${repeat}</div>
  <button class="btn pri" type="submit">${a.id?'Save new time':'Add to schedule'}</button></form>`);
 }
 
@@ -535,7 +538,7 @@ function logForm(o,aid,cid){
  <p style="margin-top:0"><b>${E(cName(client))}</b> · ${a?fDate(a.date)+' '+fTime(a.time):'today'}</p>
  <div class="tabs" role="group" aria-label="Result">${Object.entries(OUT).map(([k,[l]])=>`<button type="button" data-act="pickO" data-o="${k}" aria-pressed="${k===o}">${l}</button>`).join('')}</div>
  <div class="field"><label for="ln">Quick note</label><textarea id="ln" placeholder="What you worked on, how they felt"></textarea></div>
- <div class="field"><label for="ldr">Drive time to this session (minutes)</label><input id="ldr" type="number" inputmode="numeric" min="0" max="600" step="1" placeholder="e.g. 20"></div>
+ <div class="field"><label for="ldr">Drive time to this session</label><select id="ldr">${driveOpts(null)}</select></div>
  <details ${o==='completed'?'':''}><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600">Record progress tests</summary>
  <div class="f2" style="margin-top:8px"><div class="field"><label for="pc">Chair stand (reps)</label><input id="pc" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pb">Balance (sec)</label><input id="pb" type="number" inputmode="decimal" step="any"></div><div class="field"><label for="pt">Up and Go (sec)</label><input id="pt" type="number" inputmode="decimal" step="any"></div></div></details>
  <button class="btn pri" type="submit" style="margin-top:12px;width:100%">Save · uses 1 session</button></form>`);

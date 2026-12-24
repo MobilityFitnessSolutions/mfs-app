@@ -187,6 +187,9 @@ async function setTeam(cid,team){
  }
 }
 
+const DRIVE=[30,60,90,120,150,180,210,240];
+const hrsLabel=m=>{const h=m/60;return (h===0.5?'½':Number.isInteger(h)?String(h):Math.floor(h)+'½')+(h<=1?' hr':' hrs')};
+const driveOpts=sel=>{const v=sel==null||sel===''?'':Math.ceil(+sel/30)*30;return `<option value="">None / not entered</option>${DRIVE.map(m=>`<option value="${m}" ${v===m?'selected':''}>${hrsLabel(m)} · $${m/3}</option>`).join('')}${v&&!DRIVE.includes(v)?`<option value="${v}" selected>${hrsLabel(v)} · $${v/3}</option>`:''}`};
 /* ---------- derived data ---------- */
 function derive(){
  const pkByC={},apByC={};
@@ -408,14 +411,14 @@ V.pay=()=>{
  const per=ids.map(id=>{const l=rows.filter(x=>x.trainerId===id).sort((a,b)=>sortA(a.appt,b.appt));const t=byId(S.trainers,id);
   return{id,t,l,c:l.filter(x=>x.appt.outcome==='completed').length,ln:l.filter(x=>x.appt.outcome!=='completed').length,pay:l.reduce((s,x)=>s+x.pay,0),drives:l.filter(x=>+x.appt.drive>0).length,mins:l.reduce((s,x)=>s+(+x.appt.drive||0),0),travel:l.reduce((s,x)=>s+x.travel,0),missing:l.filter(x=>x.appt.drive==null).length}}).filter(x=>x.l.length||x.t);
  S._pay=per;
- return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay plus travel: $10 for every started 30 minutes of each drive. Drive times come from the trainer's log; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
+ return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay plus travel: $10 for every started 30 minutes of each drive. Drive time is logged in half hours ($10 each) by the trainer; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
  <div class="card" style="margin-bottom:16px"><div class="row"><h2>${fDate(R.from)} – ${fDate(R.to)}</h2><span class="sp"></span><button class="btn sm" data-act="export" data-x="pay">Export CSV</button></div>
- <div class="scroll"><table><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late / no-show</th><th class="n">Session pay</th><th class="n">Drives</th><th class="n">Drive minutes</th><th class="n">Travel pay</th><th class="n">Total</th></tr></thead><tbody>
- ${per.map(r=>`<tr><td><span class="dot" style="background:${tColor(r.id)}"></span>${E(r.t?.name||'Unassigned')}${r.t&&r.t.perSession==null?' <span class="chip warn">No rate set</span>':''}${r.missing?` <span class="chip warn">${r.missing} without drive time</span>`:''}</td><td class="n">${r.c}</td><td class="n">${r.ln}</td><td class="n">${money2(r.pay)}</td><td class="n">${r.drives}</td><td class="n">${r.mins}</td><td class="n">${money2(r.travel)}</td><td class="n"><b>${money2(r.pay+r.travel)}</b></td></tr>`).join('')}
+ <div class="scroll"><table><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late / no-show</th><th class="n">Session pay</th><th class="n">Drives</th><th class="n">Drive time</th><th class="n">Travel pay</th><th class="n">Total</th></tr></thead><tbody>
+ ${per.map(r=>`<tr><td><span class="dot" style="background:${tColor(r.id)}"></span>${E(r.t?.name||'Unassigned')}${r.t&&r.t.perSession==null?' <span class="chip warn">No rate set</span>':''}${r.missing?` <span class="chip warn">${r.missing} without drive time</span>`:''}</td><td class="n">${r.c}</td><td class="n">${r.ln}</td><td class="n">${money2(r.pay)}</td><td class="n">${r.drives}</td><td class="n">${r.mins?Math.round(r.mins/6)/10+' hrs':'—'}</td><td class="n">${money2(r.travel)}</td><td class="n"><b>${money2(r.pay+r.travel)}</b></td></tr>`).join('')}
  </tbody></table></div></div>
  ${per.filter(r=>r.l.length).map(r=>`<details class="card" style="margin-bottom:12px" ${S.open['pay-'+r.id]?'open':''} data-open="pay-${r.id}"><summary><b>${E(r.t?.name||'Unassigned')}</b> <span class="muted">· ${r.l.length} sessions · ${money2(r.pay+r.travel)}</span></summary>
-  <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Client</th><th>Result</th><th class="n">Pay</th><th class="n">Drive (min)</th><th class="n">Travel</th></tr></thead><tbody>
-  ${r.l.map(x=>`<tr><td>${fDate(x.date,{weekday:'short',month:'short',day:'numeric'})} ${fTime(x.appt.time)}</td><td>${E(cName(x.clientId))}</td><td>${chip(x.appt)}</td><td class="n">${money2(x.pay)}</td><td class="n"><input class="inl" type="number" min="0" max="600" step="1" data-drive="${x.appt.id}" value="${x.appt.drive??''}" aria-label="Drive minutes" placeholder="—"></td><td class="n">${money2(x.travel)}</td></tr>`).join('')}
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Client</th><th>Result</th><th class="n">Pay</th><th class="n">Drive</th><th class="n">Travel</th></tr></thead><tbody>
+  ${r.l.map(x=>`<tr><td>${fDate(x.date,{weekday:'short',month:'short',day:'numeric'})} ${fTime(x.appt.time)}</td><td>${E(cName(x.clientId))}</td><td>${chip(x.appt)}</td><td class="n">${money2(x.pay)}</td><td class="n"><select class="inl" style="width:auto" data-drive="${x.appt.id}" aria-label="Drive time">${driveOpts(x.appt.drive)}</select></td><td class="n">${money2(x.travel)}</td></tr>`).join('')}
   </tbody></table></div></details>`).join('')}`;
 };
 
@@ -437,10 +440,10 @@ function apptDlg(id,def={}){
  const a=id?byId(S.appts,id):{};const n=id?S.notes[id]||{}:{};const c=byId(S.clients,a.clientId||def.c);
  openDlg(id?'Appointment':'New appointment',`<form id="aF" data-id="${id||''}">
  ${id?`<p style="margin-top:0"><b>${E(cName(a.clientId))}</b> ${chip(a)}</p>`:`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(S.clients.filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),def.c,'Choose a client')}</select></div>`}
- <div class="f3"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Minutes</label><input id="al" type="number" min="15" max="480" step="15" value="${a.dur||60}"></div></div>
+ <div class="f3"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" step="900" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Minutes</label><input id="al" type="number" min="15" max="480" step="15" value="${a.dur||60}"></div></div>
  <div class="f2"><div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>
  <div class="field"><label for="ao">Result</label><select id="ao"><option value="">${id?'Not logged':'Not logged yet (upcoming)'}</option>${Object.entries(OUT).map(([k,[l]])=>`<option value="${k}" ${a.outcome===k?'selected':''}>${l}</option>`).join('')}${id?`<option value="cancel" ${a.cancelled?'selected':''}>Cancelled (doesn't use a session)</option>`:''}</select></div></div>
- <div class="f2"><div class="field"><label for="adr">Drive time (min)</label><input id="adr" type="number" min="0" max="600" value="${a.drive??''}"></div>${id?'<div></div>':`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,10,12].map(k=>`<option value="${k}">${k===1?'Just once':k+' weeks'}</option>`).join('')}</select></div>`}</div>
+ <div class="f2"><div class="field"><label for="adr">Drive time</label><select id="adr">${driveOpts(a.drive)}</select></div>${id?'<div></div>':`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,10,12].map(k=>`<option value="${k}">${k===1?'Just once':k+' weeks'}</option>`).join('')}</select></div>`}</div>
  <div class="field"><label for="an">Session note</label><textarea id="an">${E(n.note||'')}</textarea></div>
  ${id?'':'<p class="small muted" style="margin-top:-4px">For a session that already happened, pick its date, set the Result and drive time, and it is logged straight away.</p>'}
  <div class="row"><button class="btn pri" type="submit">${id?'Save':'Add appointment'}</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delAppt" data-id="${id}">Delete</button>`:''}</div></form>`);
