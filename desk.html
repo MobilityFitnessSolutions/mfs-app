@@ -82,6 +82,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 .mc.today .mdn{background:var(--band);color:#fff}
 .mc .btn.madd{margin-left:auto;min-height:30px;min-width:30px;padding:0 8px;font-size:20px;font-weight:600;line-height:1;color:var(--blue);opacity:.55;transition:opacity .15s}.mc:hover .btn.madd,.mc .btn.madd:focus{opacity:1;background:var(--soft)}
 .mc .ev{padding:3px 6px;font-size:12.5px}.mc .ev b{font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.ev.blk{border-left-color:#8a94a6;background:rgba(138,148,166,.16)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:#fff;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog::backdrop{background:rgba(10,20,30,.45)}
@@ -150,7 +151,7 @@ const sortA=(a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.tim
 const COLORS=['#1f4e9a','#0f8a7e','#b5651d','#7a3fa0','#c0392b','#2c7a2c'];
 
 /* ---------- state ---------- */
-const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},rates:{},appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
+const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},rates:{},events:[],appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
  got:{},ready:false,panel:null,ptab:'profile',q:'',cf:'active',tf:'',sort:{k:'name',d:1},week:monday(today()),month:monthStart(today()),cal:(()=>{try{return localStorage.getItem('mfsDeskCal')||'month'}catch{return 'month'}})(),
  range:{k:'month',from:monthStart(today()),to:monthEnd(today())},payRange:{k:'2w',from:addDays(monday(today()),-7),to:addDays(monday(today()),6)},open:{}};
 let D=null; // derived data
@@ -355,6 +356,9 @@ V.schedule=()=>{
  const t=today(),month=S.cal==='month';
  const ev=a=>`<button class="ev ${a.outcome==='completed'?'done':a.outcome?'miss':''}" style="border-left-color:${tColor(a.trainerId)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} · ${E(tName(a.trainerId))}${a.outcome?' · '+OUT[a.outcome][0]:''}"><b>${fTime(a.time)} ${E(cName(a.clientId))}</b>${month?'':`<span class="muted">${E(tName(a.trainerId).split(' ')[0])}${a.outcome?' · '+OUT[a.outcome][0]:''}</span>`}</button>`;
  let ap=S.appts.filter(a=>!a.cancelled);if(S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
+ const evb=e=>`<button class="ev blk" data-act="evt" data-id="${e.id}" title="Reminder: ${E(e.title)}"><b>🔔 ${fTime(e.time)} ${E(e.title)}</b>${month?'':`<span class="muted">${E(e.dur||30)} min reminder</span>`}</button>`;
+ const items=d=>[...ap.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...S.events.filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
+ const rnd=i=>i.k==='a'?ev(i.x):evb(i.x);
  const unlogged=S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA);
  let title,body,nav;
  if(month){
@@ -362,13 +366,13 @@ V.schedule=()=>{
   const inM=ap.filter(a=>a.date>=ms&&a.date<=last);
   title=`<span class="mtitle">${parse(ms).toLocaleDateString(undefined,{month:'long',year:'numeric'})}</span> · ${inM.length} session${inM.length===1?'':'s'}`;
   nav=`<button class="btn" data-act="mon" data-d="-1" aria-label="Previous month">‹</button><button class="btn" data-act="mon" data-d="0">This month</button><button class="btn" data-act="mon" data-d="1" aria-label="Next month">›</button>`;
-  body=`<div class="mgrid"><div class="mh">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div>${x}</div>`).join('')}</div><div class="mb">${cells.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);const out=d.slice(0,7)!==ms.slice(0,7);
-   return `<div class="mc ${out?'oom':''} ${d===t?'today':''}"><div class="mdh"><span class="mdn">${+d.slice(8)}</span>${l.length?`<span class="muted small">${l.length}</span>`:''}<button class="btn ghost sm madd" data-act="newAppt" data-date="${d}" aria-label="Add on ${fDate(d)}">+</button></div>${l.map(ev).join('')}</div>`}).join('')}</div></div>`;
+  body=`<div class="mgrid"><div class="mh">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div>${x}</div>`).join('')}</div><div class="mb">${cells.map(d=>{const l=items(d);const out=d.slice(0,7)!==ms.slice(0,7);
+   return `<div class="mc ${out?'oom':''} ${d===t?'today':''}"><div class="mdh"><span class="mdn">${+d.slice(8)}</span>${l.filter(i=>i.k==='a').length?`<span class="muted small">${l.filter(i=>i.k==='a').length}</span>`:''}<button class="btn ghost sm madd" data-act="newAppt" data-date="${d}" aria-label="Add on ${fDate(d)}">+</button></div>${l.map(rnd).join('')}</div>`}).join('')}</div></div>`;
  }else{
   const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i));
   title=`${fDate(ws,{month:'long',day:'numeric'})} – ${fDate(days[6],{month:'long',day:'numeric',year:'numeric'})}`;
   nav=`<button class="btn" data-act="week" data-d="-7" aria-label="Previous week">‹</button><button class="btn" data-act="week" data-d="0">This week</button><button class="btn" data-act="week" data-d="7" aria-label="Next week">›</button>`;
-  body=`<div class="wk">${days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="col ${d===t?'today':''}"><div class="dh"><span>${fDate(d,{weekday:'short'})}</span><span class="muted">${+d.slice(8)}</span></div>${l.map(ev).join('')}<button class="btn ghost sm" style="margin-top:auto" data-act="newAppt" data-date="${d}">+ Add</button></div>`}).join('')}</div>`;
+  body=`<div class="wk">${days.map(d=>{const l=items(d);return `<div class="col ${d===t?'today':''}"><div class="dh"><span>${fDate(d,{weekday:'short'})}</span><span class="muted">${+d.slice(8)}</span></div>${l.map(rnd).join('')}<button class="btn ghost sm" style="margin-top:auto" data-act="newAppt" data-date="${d}">+ Add</button></div>`}).join('')}</div>`;
  }
  return `<div class="head"><div><h1>Schedule</h1><p>${title}</p></div>
  <div class="row"><div class="seg"><button data-act="calv" data-v="month" ${month?'aria-current="true"':''}>Month</button><button data-act="calv" data-v="week" ${!month?'aria-current="true"':''}>Week</button></div>${nav}
@@ -442,9 +446,17 @@ V.settings=()=>{const st=S.settings;return `<div class="head"><div><h1>Settings<
 const dlg=$('#dlg');
 function openDlg(t,html){$('#dlgT').textContent=t;$('#dlgB').innerHTML=html;if(!dlg.open)dlg.showModal()}
 const closeDlg=()=>{if(dlg.open)dlg.close()};
+const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="true"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="true"':''}>Reminder / block</button></div>`;
+const lenLabel=n=>n<60?n+' min':n%60?Math.floor(n/60)+' hr '+(n%60)+' min':n/60+(n===60?' hr':' hrs');
+function eventDlg(id,def={}){const e=id?S.events.find(x=>x.id===id)||{}:{};
+ openDlg(id?'Reminder':'New reminder',`${id?'':kindSeg('evt',def.date)}<form id="eF" data-id="${id||''}"><div class="field"><label for="et">Subject</label><input id="et" required maxlength="200" value="${E(e.title)}" placeholder="e.g. Call with prospect"></div>
+ <div class="f3"><div class="field"><label for="ed">Date</label><input id="ed" type="date" required value="${e.date||def.date||today()}"></div><div class="field"><label for="eh">Time</label><input id="eh" type="time" step="900" required value="${e.time||'12:00'}"></div><div class="field"><label for="el">Length</label><select id="el">${[15,30,45,60,90,120,180,240].map(n=>`<option value="${n}" ${(+e.dur||30)===n?'selected':''}>${lenLabel(n)}</option>`).join('')}</select></div></div>
+ <div class="field"><label for="en">Notes</label><textarea id="en" placeholder="Phone number, what to cover…">${E(e.note)}</textarea></div>
+ <div class="row"><button class="btn pri" type="submit">${id?'Save':'Add reminder'}</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delEvt" data-id="${id}">Delete</button>`:''}</div>
+ <p class="small muted">Only you can see your reminders. They don't involve a client and don't count toward sessions, pay or revenue.</p></form>`)}
 function apptDlg(id,def={}){
  const a=id?byId(S.appts,id):{};const n=id?S.notes[id]||{}:{};const c=byId(S.clients,a.clientId||def.c);
- openDlg(id?'Appointment':'New appointment',`<form id="aF" data-id="${id||''}">
+ openDlg(id?'Appointment':'New appointment',`${id?'':kindSeg('appt',def.date)}<form id="aF" data-id="${id||''}">
  ${id?`<p style="margin-top:0"><b>${E(cName(a.clientId))}</b> ${chip(a)}</p>`:`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(S.clients.filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),def.c,'Choose a client')}</select></div>`}
  <div class="f3"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" step="900" required value="${a.time||'09:00'}"></div><div class="field"><label for="al">Minutes</label><input id="al" type="number" min="15" max="480" step="15" value="${a.dur||60}"></div></div>
  <div class="f2"><div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||c?.trainerId,'Unassigned')}</select></div>
@@ -486,6 +498,9 @@ const A={
  rng:d=>{const defs=d.w==='m'?RANGES:PAYR,[f,t]=defs[d.k][1]();const R=d.w==='m'?S.range:S.payRange;Object.assign(R,{k:d.k,from:f,to:t});render()},
  newAppt:d=>apptDlg(null,{c:d.c,date:d.date}),
  appt:d=>apptDlg(d.id),
+ evt:d=>eventDlg(d.id),
+ formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||d.date||'';d.k==='evt'?eventDlg(null,{date}):apptDlg(null,{date})},
+ delEvt:async d=>{const b=$('[data-act=delEvt]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}closeDlg();await save(()=>store.del('events',d.id),'Reminder deleted')},
  trainer:d=>trainerDlg(d.id),
  dclose:()=>closeDlg(),
  export:d=>doExport(d.x),
@@ -524,6 +539,8 @@ document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const btns=[...f.querySelectorAll('button[type=submit]')];btns.forEach(b=>b.disabled=true);
  try{await onSubmit(f)}finally{delete f.dataset.busy;btns.forEach(b=>b.disabled=false)}});
 async function onSubmit(f){const v=id=>f.querySelector('#'+id)?.value?.trim()??'';
+ if(f.id==='eF'){const d={title:v('et'),date:v('ed'),time:v('eh'),dur:+v('el')||30,note:v('en'),owner:S.uid};if(!d.title||!d.date||!d.time)return;
+  if(await save(()=>f.dataset.id?store.upd('events',f.dataset.id,d):store.add('events',d),f.dataset.id?'Reminder saved':'Reminder added'))closeDlg();return}
  if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
   const acc=[...new Set(v('cx').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(acc.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))){toast("Check the client app email. It doesn't look like an email address.");return}
@@ -572,6 +589,7 @@ function start(){
  store.sub('appts',d=>{S.appts=d;done('appts')});
  store.sub('apptNotes',d=>{S.notes=Object.fromEntries(d.map(x=>[x.id,x]));done('notes')});
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
+ const r=collection(fdb,'events');subs.push(onSnapshot(query(r,where('owner','==',S.uid)),s=>{S.events=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready)render()},()=>{}));
 }
 getRedirectResult(auth).catch(()=>{});
 onAuthStateChanged(auth,u=>{

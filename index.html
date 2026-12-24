@@ -112,6 +112,8 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .tbar button[aria-current] .dot{box-shadow:0 0 0 2px #fff}
 .dayh{display:flex;align-items:baseline;gap:8px}.dayh .addday{margin-left:auto}
 .emptyday{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:64px}.emptyday:hover,.emptyday:active{border-color:var(--sea)}.emptyday .addtxt{color:var(--blue);font-weight:600;font-size:15px}
+.appt.blk{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);box-shadow:inset 4px 0 0 #8a94a6;padding-left:14px;cursor:pointer;font:inherit;color:inherit}.appt.blk .who{font-weight:600}
+.ev.blk{background:rgba(138,148,166,.18)}
 .maplink{color:#1f4e9a;text-decoration:none;font-weight:500}.maplink:hover{text-decoration:underline}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
 .cal{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -210,7 +212,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 const S={db:null,user:null,me:null,owner:false,role:null,trainerId:null,viewAs:null,view:'today',
  trainers:[],clients:[],packages:[],appts:[],audit:[],settings:{low:2,inactive:21,pile:2,sign:'Alex'},
  got:{},week:monday(today()),q:'',cf:'active',tf:'',rFrom:addDays(today(),-13),rTo:today(),cred:{},alerts:null,
- apptRaw:[],older:[],noteMap:{},payMap:{},trainersRaw:[],rollup:{before:'',used:{},last:{}},fresh:{}};
+ apptRaw:[],older:[],noteMap:{},payMap:{},trainersRaw:[],events:[],rollup:{before:'',used:{},last:{}},fresh:{}};
 
 /* ---------- data layer (Firebase) ---------- */
 let subs=[];
@@ -282,6 +284,20 @@ const uniq=a=>[...new Set(a.filter(Boolean))];
 const teamOf=c=>uniq([...(c?.team||[]),c?.trainerId]);
 const archived=a=>!!(S.rollup?.before&&a.date<S.rollup.before);
 function myClients(){if(mode()==='admin')return S.clients;const t=myT();return S.clients.filter(c=>teamOf(c).includes(t))}
+function myEvents(){return S.viewAs||S.viewClient?[]:S.events}
+function eventRow(e){return `<button class="appt blk" data-act="evt" data-id="${e.id}"><div class="time">${fTime(e.time)}<small>${E(lenLabel(+e.dur||30))}</small></div><div><div class="who2"><span aria-hidden="true">🔔</span> ${E(e.title)}</div>${e.note?`<div class="meta">${E(e.note)}</div>`:''}<div class="meta">Reminder · only you can see this</div></div></button>`}
+const dayItems=(appts,d)=>[...appts.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myEvents().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
+const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="page"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="page"':''}>Reminder / block</button></div>`;
+const lenLabel=n=>n<60?n+' min':n%60?Math.floor(n/60)+' hr '+(n%60)+' min':n/60+(n===60?' hr':' hrs');
+function eventForm(e={},def={}){
+ open(e.id?'Reminder':'New reminder',`${e.id?'':kindSeg('evt',def.date)}<form id="eF" data-id="${e.id||''}">
+ <div class="field"><label for="et">Subject</label><input id="et" required maxlength="200" value="${E(e.title)}" placeholder="e.g. Call with prospect"></div>
+ <div class="f2"><div class="field"><label for="ed">Date</label><input id="ed" type="date" required value="${e.date||def.date||today()}"></div><div class="field"><label for="eh">Time</label><input id="eh" type="time" step="900" required value="${e.time||'12:00'}"></div></div>
+ <div class="field"><label for="el">Length</label><select id="el">${[15,30,45,60,90,120,180,240].map(n=>`<option value="${n}" ${(+e.dur||30)===n?'selected':''}>${lenLabel(n)}</option>`).join('')}</select></div>
+ <div class="field"><label for="en">Notes</label><textarea id="en" placeholder="Phone number, what to cover…">${E(e.note)}</textarea></div>
+ <div class="row"><button class="btn pri" type="submit">${e.id?'Save':'Add reminder'}</button>${e.id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delEvt" data-id="${e.id}">Delete</button>`:''}</div>
+ <p class="muted small">Reminders show on your calendar only. They don't involve a client and don't count toward sessions or pay.</p></form>`);
+}
 function myAppts(){return mode()==='admin'?S.appts:S.appts.filter(a=>a.trainerId===myT())}
 
 /* ---------- render ---------- */
@@ -331,13 +347,14 @@ const V={};
 V.today=()=>{
  const m=mode(),t=today();
  const list=myAppts().filter(a=>a.date===t&&!a.cancelled).sort(sortA);
+ const items=dayItems(list,t);
  const overdue=myAppts().filter(a=>a.date<t&&!a.outcome&&!a.cancelled).sort(sortA);
  const done=list.filter(a=>a.outcome).length;
  const head=`<div class="head"><div><h1>${m==='admin'?'Today':'My day'}</h1><p>${fDate(t,{weekday:'long',month:'long',day:'numeric'})}</p></div>
  <div class="row">${m==='admin'?'<button class="btn" data-act="newClient">New client</button><button class="btn pri" data-act="newAppt">New appointment</button>':'<button class="btn" data-act="newAppt">Book a session</button><button class="btn pri" data-act="quickPick">Log a session</button>'}</div></div>`;
  const k=m==='admin'?S.alerts:null;
  const kpis=`<div class="kpis"><div class="kpi"><b>${list.length}</b><span>sessions today</span></div><div class="kpi go"><b>${done}</b><span>logged</span></div><div class="kpi ${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length?'hot':''}"><b>${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length}</b><span>waiting to be logged</span></div>${k?`<div class="kpi ${k.low.length?'hot':''}"><b>${k.low.length}</b><span>packages running low</span></div>`:''}</div>`;
- const sched=list.length?list.map(a=>apptRow(a)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
+ const sched=items.length?items.map(i=>i.k==='a'?apptRow(i.x):eventRow(i.x)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
  const od=overdue.length?`<div class="card" style="margin-top:16px"><h2 style="font-size:20px">Still to log from earlier</h2>${overdue.map(a=>apptRow(a,{date:1})).join('')}</div>`:'';
  const side=m==='admin'?`<div class="card"><div class="row"><h2 style="font-size:20px">Needs attention</h2><span class="sp"></span><button class="btn sm ghost" data-act="nav" data-v="alerts">All alerts</button></div>${alertMini()}</div>`:`<div class="card"><h2 style="font-size:20px">My clients</h2><div class="list">${myClients().filter(c=>(c.status||'active')==='active').slice(0,8).map(c=>`<button class="li" data-act="client" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')||'<p class="muted">No clients assigned yet.</p>'}</div></div>`;
  return head+kpis+`<div class="grid two"><div><div class="card">${sched}</div>${od}</div><div>${side}</div></div>`;
@@ -357,6 +374,8 @@ V.schedule=()=>{
  const multi=m==='admin'&&!S.tf&&S.trainers.length>1;
  const first=n=>{const w=String(n||'').trim().split(/\s+/);return /&| and /i.test(n)&&w.length>2?w.slice(0,-1).join(' '):w[0]||''};
  const st=a=>a.outcome==='completed'?'done':a.outcome==='late'||a.outcome==='noshow'?'miss':'';
+ const chipE=e=>`<button class="ev blk" data-act="evt" data-id="${e.id}" title="${E(e.title)} ${fTime(e.time)}"><span class="evt">🔔 ${E(fTime(e.time).replace(':00','').replace(' ',''))}</span> ${E(e.title)}</button>`;
+ const chipX=i=>i.k==='a'?chipA(i.x):chipE(i.x);
  const chipA=a=>`<button class="ev ${st(a)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} ${fTime(a.time)}${multi?' · '+E(tName(a.trainerId)):''}">${multi?`<i style="background:${tc(a.trainerId)}"></i>`:''}<span class="evt">${E(fTime(a.time).replace(':00','').replace(' ',''))}</span> ${E(first(cName(a.clientId)))}</button>`;
  const tabs=`<div class="seg">${[['month','Month'],['week','Week'],['list','List']].map(([k,l])=>`<button data-act="calView" data-v="${k}" ${view===k?'aria-current="page"':''}>${l}</button>`).join('')}</div>`;
  const trainerSel='';
@@ -370,18 +389,18 @@ V.schedule=()=>{
   title=md.toLocaleDateString(undefined,{month:'long',year:'numeric'});
   const cells=[];for(let d=gs;d<=ge;d=addDays(d,1))cells.push(d);
   const dow=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  body=`<div class="cal month"><div class="calh">${dow.map(x=>`<div>${x}</div>`).join('')}</div><div class="calg">${cells.map(d=>{const l=all.filter(a=>a.date===d).sort(sortA);const out=d.slice(0,7)!==ms.slice(0,7);
-   return `<div class="cell ${out?'oom':''} ${d===t?'is-today':''}"><button class="dn" data-act="calDay" data-d="${d}">${+d.slice(8)}</button>${l.slice(0,4).map(chipA).join('')}${l.length>4?`<button class="more" data-act="calDay" data-d="${d}">+${l.length-4} more</button>`:''}</div>`}).join('')}</div></div>`;
+  body=`<div class="cal month"><div class="calh">${dow.map(x=>`<div>${x}</div>`).join('')}</div><div class="calg">${cells.map(d=>{const l=dayItems(all,d);const out=d.slice(0,7)!==ms.slice(0,7);
+   return `<div class="cell ${out?'oom':''} ${d===t?'is-today':''}"><button class="dn" data-act="calDay" data-d="${d}">${+d.slice(8)}</button>${l.slice(0,4).map(chipX).join('')}${l.length>4?`<button class="more" data-act="calDay" data-d="${d}">+${l.length-4} more</button>`:''}</div>`}).join('')}</div></div>`;
  }else if(view==='week'){
   const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i));
   title=`${fDate(ws,{month:'short',day:'numeric'})} – ${fDate(days[6],{month:'short',day:'numeric'})}`;
-  body=`<div class="cal week"><div class="calw">${days.map(d=>{const l=all.filter(a=>a.date===d).sort(sortA);
-   return `<div class="wcol ${d===t?'is-today':''}"><button class="wd" data-act="calDay" data-d="${d}"><b>${fDate(d,{weekday:'short'})}</b> ${+d.slice(8)}</button>${l.map(chipA).join('')||'<span class="muted small">—</span>'}</div>`}).join('')}</div></div>`;
+  body=`<div class="cal week"><div class="calw">${days.map(d=>{const l=dayItems(all,d);
+   return `<div class="wcol ${d===t?'is-today':''}"><button class="wd" data-act="calDay" data-d="${d}"><b>${fDate(d,{weekday:'short'})}</b> ${+d.slice(8)}</button>${l.map(chipX).join('')||'<span class="muted small">—</span>'}</div>`}).join('')}</div></div>`;
  }else{
   const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i));
   title=`${fDate(ws,{month:'long',day:'numeric'})} to ${fDate(days[6],{month:'long',day:'numeric'})}`;
   let ap=myAppts().filter(a=>a.date>=ws&&a.date<=days[6]);if(m==='admin'&&S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
-  body=days.map(d=>{const l=ap.filter(a=>a.date===d).sort(sortA);return `<div class="day ${d===t?'is-today':''}" id="d-${d}"><h3 class="dayh">${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small><button class="btn sm ghost addday" data-act="newAppt" data-date="${d}" aria-label="Add a session on ${fDate(d,{weekday:'long',month:'long',day:'numeric'})}">+ Add</button></h3>${l.length?`<div class="card">${l.map(a=>apptRow(a)).join('')}</div>`:`<button class="card emptyday" data-act="newAppt" data-date="${d}"><span class="muted">No sessions</span><span class="addtxt">+ Tap to add</span></button>`}</div>`}).join('');
+  body=days.map(d=>{const l=dayItems(ap,d);return `<div class="day ${d===t?'is-today':''}" id="d-${d}"><h3 class="dayh">${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small><button class="btn sm ghost addday" data-act="newAppt" data-date="${d}" aria-label="Add a session on ${fDate(d,{weekday:'long',month:'long',day:'numeric'})}">+ Add</button></h3>${l.length?`<div class="card">${l.map(i=>i.k==='a'?apptRow(i.x):eventRow(i.x)).join('')}</div>`:`<button class="card emptyday" data-act="newAppt" data-date="${d}"><span class="muted">No sessions</span><span class="addtxt">+ Tap to add</span></button>`}</div>`}).join('');
  }
  const head=`<div class="head"><div><h1>${m==='admin'?'Schedule':'My schedule'}</h1><p>${title}</p></div><div class="row">${tabs}${nav}${trainerSel}${newBtn}</div></div>`;
  return head+legend+body;
@@ -517,7 +536,7 @@ function apptForm(a={},cid,def={}){
  const trainerNew=!admin&&!a.id;
  const myList=[...myClients()].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name));
  const repeat=!a.id?`<div class="field"><label for="ar">Repeat weekly</label><select id="ar">${[1,2,4,6,8,12].map(n=>`<option value="${n}">${n===1?'Just once':n+' weeks'}</option>`).join('')}</select></div>`:'';
- open(a.id?'Reschedule':'New appointment',`<form id="aF" data-id="${a.id||''}">
+ open(a.id?'Reschedule':'New appointment',`${a.id?'':kindSeg('appt',def.date)}<form id="aF" data-id="${a.id||''}">
  ${admin?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt([...S.clients].filter(x=>(x.status||'active')!=='former').sort((x,y)=>x.name.localeCompare(y.name)),a.clientId||cid,'Choose a client')}</select></div>
  <div class="field"><label for="at">Trainer</label><select id="at">${opt(S.trainers,a.trainerId||def.trainer||c?.trainerId,'Unassigned')}</select></div>`:trainerNew?`<div class="field"><label for="ac">Client</label><select id="ac" required>${opt(myList,cid,'Choose a client')}</select></div>`:`<p style="margin-top:0"><b>${E(c?.name)}</b></p>`}
  <div class="f2"><div class="field"><label for="ad">Date</label><input id="ad" type="date" required value="${a.date||def.date||today()}"></div><div class="field"><label for="ah">Time</label><input id="ah" type="time" step="900" required value="${a.time||def.time||'09:00'}"></div><div class="field"><label for="al">Length (min)</label><input id="al" type="number" min="15" step="15" value="${a.dur||def.dur||60}"></div>${repeat}</div>
@@ -615,6 +634,9 @@ const A={
  reopenPkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:false,forfeit:null,closedAt:null}),'Package reopened',`Reopened a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
  older:async d=>{const b=$('[data-act=older]');if(b){b.disabled=true;b.textContent='Loading…'}const n=await loadOlder(d.c?{clientId:d.c}:{from:S.rFrom}).catch(()=>-1);toast(n<0?"Couldn't load older history. Check your connection.":n?`Loaded ${n} older sessions`:'No older sessions');if(d.c)clientSheet(d.c)},
  newAppt:d=>apptForm({},d.c,{date:d.date,trainer:mode()==='admin'?S.tf:''}),
+ formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||d.date||'';d.k==='evt'?eventForm({},{date}):apptForm({},null,{date,trainer:mode()==='admin'?S.tf:''})},
+ evt:d=>{const e=byId(S.events,d.id);if(e)eventForm(e)},
+ delEvt:async d=>{const b=$('[data-act=delEvt]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}close();await save(()=>store.del('events',d.id),'Reminder deleted')},
  bookNext:d=>bookNext(d.id),
  closeSheet:()=>close(),
  appt:d=>apptSheet(d.id),
@@ -659,6 +681,8 @@ document.addEventListener('submit',async e=>{
  try{await onSubmit(f)}finally{delete f.dataset.busy;btns.forEach(b=>b.disabled=false)}
 });
 async function onSubmit(f){const v=id=>$('#'+id)?.value?.trim()??'';
+ if(f.id==='eF'){const d={title:v('et'),date:v('ed'),time:v('eh'),dur:+v('el')||30,note:v('en'),owner:S.me};if(!d.title||!d.date||!d.time)return;
+  if(await save(()=>f.dataset.id?store.upd('events',f.dataset.id,d):store.add('events',d),f.dataset.id?'Reminder saved':'Reminder added'))close();return}
  if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
   const acc=[...new Set(v('cx').toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(acc.some(e=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))){toast('Check the client app email. It doesn\u2019t look like an email address.');return}
@@ -737,6 +761,7 @@ function start(){
  if(admin)store.subDoc('settings/dismissed',d=>{S.dismissed=d?.keys||{};render()});
  if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
+ store.sub('events',d=>{S.events=d;render()},[where('owner','==',S.me)]);
 }
 function mergeAppts(){const seen=new Set(),out=[];for(const a of [...S.apptRaw,...S.older]){if(seen.has(a.id))continue;seen.add(a.id);const n=S.noteMap[a.id];out.push(n?{...a,note:n.note??a.note??'',prog:n.prog??a.prog??null}:a)}S.appts=out}
 function mergeTrainers(){S.trainers=S.trainersRaw.map(t=>{const p=S.payMap[t.id];return p?{...t,pay:p.pay,perSession:p.perSession,lateNoShow:p.lateNoShow}:t}).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}

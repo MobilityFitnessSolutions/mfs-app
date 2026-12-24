@@ -95,6 +95,14 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isTrainer()
         && get(/databases/$(database)/documents/appts/$(id)).data.trainerId == myTid());
     }
+    // Personal reminders / blocked time: private to the person who made them.
+    match /events/{d} {
+      allow read, update, delete: if signedIn() && resource.data.owner == request.auth.uid
+        && (request.method == 'delete' || request.method == 'get' || request.method == 'list' || request.resource.data.owner == request.auth.uid);
+      allow create: if (isAdmin() || isTrainer()) && request.resource.data.owner == request.auth.uid
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
     match /audit/{d} {
       allow read: if isAdmin();
       allow create: if (isAdmin() || isTrainer()) && request.resource.data.by == request.auth.uid;

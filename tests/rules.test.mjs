@@ -136,3 +136,15 @@ test('client rates are owner-only', async () => {
   await assertFails(getDoc(doc(as(CLIENT), 'clientRate', 'c1')));
   await assertFails(setDoc(doc(as(JOHNNY), 'clientRate', 'c1'), { rate: 1 }));
 });
+test('reminders are private to their owner', async () => {
+  const ev = { owner: JOHNNY, title: 'Call prospect', date: '2027-01-06', time: '12:00', dur: 30 };
+  await assertSucceeds(setDoc(doc(as(JOHNNY), 'events', 'e1'), ev));
+  await assertSucceeds(getDocs(query(collection(as(JOHNNY), 'events'), where('owner', '==', JOHNNY))));
+  await assertSucceeds(updateDoc(doc(as(JOHNNY), 'events', 'e1'), { title: 'Call prospect back' }));
+  await assertFails(getDoc(doc(as(ADMIN), 'events', 'e1')));
+  await assertFails(getDocs(query(collection(as(SAM), 'events'), where('owner', '==', JOHNNY))));
+  await assertFails(updateDoc(doc(as(JOHNNY), 'events', 'e1'), { owner: SAM }));
+  await assertFails(setDoc(doc(as(SAM), 'events', 'e2'), { ...ev }));
+  await assertFails(setDoc(doc(as(CLIENT), 'events', 'e3'), { ...ev, owner: CLIENT }));
+  await assertSucceeds(deleteDoc(doc(as(JOHNNY), 'events', 'e1')));
+});
