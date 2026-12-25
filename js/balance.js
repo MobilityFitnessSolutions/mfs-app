@@ -61,10 +61,13 @@ export function allocate(pkgs, appts) {
 export const rateOf = p => (p && p.price != null && +p.sessions > 0 ? +p.price / +p.sessions : null);
 // Travel pay: $10 for every started 30 minutes of one drive.
 export const travelPay = (min, per = 10, block = 30) => (+min > 0 ? Math.ceil(+min / block) * per : 0);
-// Trainer pay for one logged session.
+// Trainer pay for one logged session. Rates are for a 60-minute session and scale with length
+// (30 min = half, 90 min = 1.5x).
+export const lengthFactor = a => (+a.dur > 0 ? +a.dur : 60) / 60;
 export const sessionPay = (a, t) => {
   if (!t) return 0;
-  if (a.outcome === 'completed') return +t.perSession || 0;
-  if (a.outcome === 'late' || a.outcome === 'noshow') return +(t.lateNoShow ?? 0) || 0;
-  return 0;
+  let base = 0;
+  if (a.outcome === 'completed') base = +t.perSession || 0;
+  else if (a.outcome === 'late' || a.outcome === 'noshow') base = +(t.lateNoShow ?? 0) || 0;
+  return Math.round(base * lengthFactor(a) * 100) / 100;
 };

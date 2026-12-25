@@ -85,3 +85,13 @@ test('session pay: flat per session, separate late/no-show amount', () => {
   assert.equal(sessionPay({ outcome: null }, t), 0);
   assert.equal(sessionPay({ outcome: 'late' }, { perSession: 40 }), 0);
 });
+
+test('trainer pay scales with session length (rates are per 60 minutes)', () => {
+  const t = { perSession: 50, lateNoShow: 20 };
+  assert.equal(sessionPay({ outcome: 'completed', dur: 30 }, t), 25);
+  assert.equal(sessionPay({ outcome: 'completed', dur: 60 }, t), 50);
+  assert.equal(sessionPay({ outcome: 'completed', dur: 45 }, t), 37.5);
+  assert.equal(sessionPay({ outcome: 'completed', dur: 90 }, t), 75);
+  assert.equal(sessionPay({ outcome: 'completed' }, t), 50);
+  assert.equal(sessionPay({ outcome: 'noshow', dur: 30 }, t), 10);
+});

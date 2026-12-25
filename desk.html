@@ -421,7 +421,7 @@ V.pay=()=>{
  const per=ids.map(id=>{const l=rows.filter(x=>x.trainerId===id).sort((a,b)=>sortA(a.appt,b.appt));const t=byId(S.trainers,id);
   return{id,t,l,c:l.filter(x=>x.appt.outcome==='completed').length,ln:l.filter(x=>x.appt.outcome!=='completed').length,pay:l.reduce((s,x)=>s+x.pay,0),drives:l.filter(x=>+x.appt.drive>0).length,mins:l.reduce((s,x)=>s+(+x.appt.drive||0),0),travel:l.reduce((s,x)=>s+x.travel,0),missing:l.filter(x=>x.appt.drive==null).length}}).filter(x=>x.l.length||x.t);
  S._pay=per;
- return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay plus travel: $10 for every started 30 minutes of each drive. Drive time is logged in half hours ($10 each) by the trainer; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
+ return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay (scaled by length: a 30-minute session pays half) plus travel: $10 per half hour of each drive. Drive time is logged in half hours ($10 each) by the trainer; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
  <div class="card" style="margin-bottom:16px"><div class="row"><h2>${fDate(R.from)} – ${fDate(R.to)}</h2><span class="sp"></span><button class="btn sm" data-act="export" data-x="pay">Export CSV</button></div>
  <div class="scroll"><table><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late / no-show</th><th class="n">Session pay</th><th class="n">Drives</th><th class="n">Drive time</th><th class="n">Travel pay</th><th class="n">Total</th></tr></thead><tbody>
  ${per.map(r=>`<tr><td><span class="dot" style="background:${tColor(r.id)}"></span>${E(r.t?.name||'Unassigned')}${r.t&&r.t.perSession==null?' <span class="chip warn">No rate set</span>':''}${r.missing?` <span class="chip warn">${r.missing} without drive time</span>`:''}</td><td class="n">${r.c}</td><td class="n">${r.ln}</td><td class="n">${money2(r.pay)}</td><td class="n">${r.drives}</td><td class="n">${r.mins?Math.round(r.mins/6)/10+' hrs':'—'}</td><td class="n">${money2(r.travel)}</td><td class="n"><b>${money2(r.pay+r.travel)}</b></td></tr>`).join('')}
@@ -434,7 +434,7 @@ V.pay=()=>{
 
 /* ---------- team & settings ---------- */
 V.team=()=>`<div class="head"><div><h1>Team</h1><p>Trainers sign in to the phone app with the Google email saved here. Pay is visible only to you.</p></div><button class="btn pri" data-act="trainer">Add trainer</button></div>
- <div class="card"><table><thead><tr><th>Trainer</th><th>Sign-in email</th><th class="n">Per session</th><th class="n">Late / no-show</th><th></th></tr></thead><tbody>
+ <div class="card"><table><thead><tr><th>Trainer</th><th>Sign-in email</th><th class="n">Per 60-min session</th><th class="n">Late / no-show</th><th></th></tr></thead><tbody>
  ${S.trainers.map(t=>`<tr><td><span class="dot" style="background:${tColor(t.id)}"></span><b>${E(t.name)}</b><div class="small muted">${E(t.phone||'')}</div></td><td>${E(t.email||'—')}</td><td class="n">${t.perSession!=null?money2(t.perSession):'—'}</td><td class="n">${t.lateNoShow!=null?money2(t.lateNoShow):'—'}</td><td class="n"><button class="btn sm" data-act="trainer" data-id="${t.id}">Edit</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">No trainers yet. Add yourself first.</td></tr>'}
  </tbody></table></div>`;
 V.settings=()=>{const st=S.settings;return `<div class="head"><div><h1>Settings</h1><p>Alert thresholds and message sign-off, shared with the phone app.</p></div></div>
@@ -469,7 +469,7 @@ function apptDlg(id,def={}){
 function trainerDlg(id){const t=id?byId(S.trainers,id):{};
  openDlg(id?'Edit trainer':'Add trainer',`<form id="tF" data-id="${id||''}"><div class="field"><label for="tn">Name</label><input id="tn" required value="${E(t.name)}"></div>
  <div class="f2"><div class="field"><label for="tp">Phone</label><input id="tp" value="${E(t.phone)}"></div><div class="field"><label for="te">Google email (for sign-in)</label><input id="te" type="email" value="${E(t.email)}" placeholder="Blank for yourself"></div></div>
- <div class="f2"><div class="field"><label for="tr">Pay per session ($)</label><input id="tr" type="number" min="0" step="0.5" value="${t.perSession??''}"></div><div class="field"><label for="tl">Late cancel / no-show pay ($)</label><input id="tl" type="number" min="0" step="0.5" value="${t.lateNoShow??''}" placeholder="0 if unpaid"></div></div>
+ <div class="f2"><div class="field"><label for="tr">Pay per 60-min session ($)</label><input id="tr" type="number" min="0" step="0.5" value="${t.perSession??''}"></div><div class="field"><label for="tl">Late cancel / no-show pay ($)</label><input id="tl" type="number" min="0" step="0.5" value="${t.lateNoShow??''}" placeholder="0 if unpaid"></div></div>
  <div class="row"><button class="btn pri" type="submit">Save</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delTrainer" data-id="${id}">Remove trainer</button>`:''}</div></form>`)}
 
 /* ---------- export ---------- */

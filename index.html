@@ -606,8 +606,8 @@ function balanceSheet(cid){
 function trainerForm(t={}){open(t.id?'Edit trainer':'Add trainer',`<form id="tF" data-id="${t.id||''}">
  <div class="field"><label for="tn">Name</label><input id="tn" required value="${E(t.name)}"></div>
  <div class="f2"><div class="field"><label for="tp">Phone</label><input id="tp" type="tel" value="${E(t.phone)}"></div><div class="field"><label for="te">Google email (for sign-in)</label><input id="te" type="email" value="${E(t.email)}" placeholder="name@gmail.com"></div></div>
- <div class="f2"><div class="field"><label for="tr">Pay per session ($)</label><input id="tr" type="number" min="0" step="0.5" value="${E(t.perSession??'')}" placeholder="Blank for yourself"></div><div class="field"><label for="tl">Late cancel / no-show pay ($)</label><input id="tl" type="number" min="0" step="0.5" value="${E(t.lateNoShow??'')}" placeholder="0 if unpaid"></div></div>
- <p class="muted small" style="margin-top:-6px">Travel is added on top: $10 per started 30 minutes of each drive.</p>
+ <div class="f2"><div class="field"><label for="tr">Pay per 60-min session ($)</label><input id="tr" type="number" min="0" step="0.5" value="${E(t.perSession??'')}" placeholder="Blank for yourself"></div><div class="field"><label for="tl">Late cancel / no-show pay ($)</label><input id="tl" type="number" min="0" step="0.5" value="${E(t.lateNoShow??'')}" placeholder="0 if unpaid"></div></div>
+ <p class="muted small" style="margin-top:-6px">Shorter or longer sessions are paid proportionally (30 min = half). Travel is added on top: $10 per half hour of each drive.</p>
  <div class="row"><button class="btn pri" type="submit">${t.id?'Save':'Add trainer'}</button>${t.id?`<button type="button" class="btn ghost danger" data-act="delT" data-id="${t.id}">Remove trainer</button>`:''}</div></form>`)}
 
 
