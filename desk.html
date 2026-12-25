@@ -594,6 +594,7 @@ function start(){
  const r=collection(fdb,'events');subs.push(onSnapshot(query(r,where('owner','==',S.uid)),s=>{S.events=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready)render()},()=>{}));
 }
 getRedirectResult(auth).catch(()=>{});
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 onAuthStateChanged(auth,u=>{
  subs.forEach(x=>{try{x()}catch{}});subs=[];S.ready=false;S.got={};
  $('#outBtn').hidden=!u;$('#who').textContent=u?u.email:'Signed out';
