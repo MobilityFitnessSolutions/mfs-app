@@ -506,12 +506,12 @@ const A={
  export:d=>doExport(d.x),
  newClient:()=>openDlg('Add client',`<form id="cF">${clientFields({})}<div class="f2"><div class="field"><label for="cpk">Starting package (sessions)</label><input id="cpk" type="number" min="0" placeholder="Optional"></div><div class="field"><label for="cpp">Rate per session ($)</label><input id="cpp" type="number" min="0" step="0.01" placeholder="e.g. 95"></div></div><button class="btn pri" type="submit">Add client</button></form>`),
  closePkg:async d=>{const p=D.pkgIndex[d.id];const a=D.bal[p.clientId].pk.find(x=>x.id===d.id);const f=Math.max(0,a?a.left:0);
-  const b=$(`[data-act=closePkg][data-id="${d.id}"]`);if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=f?`Click again: forfeit ${f}`:'Click again to close';return}
+  if(!confirm(f?`Close this package and forfeit ${f} unused session${f>1?'s':''}?\n\nForfeited sessions count as earned revenue. Use this only if the client is giving them up.`:'Close this package?'))return;
   await save(()=>store.upd('packages',d.id,{closed:true,forfeit:f,closedAt:today()}),'Package closed',`Closed a ${p.sessions}-session package for ${cName(p.clientId)}${f?` (forfeited ${f})`:''}`)},
- delPkg:async d=>{const p=D.pkgIndex[d.id];const b=$(`[data-act=delPkg][data-id="${d.id}"]`);if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}
+ delPkg:async d=>{const p=D.pkgIndex[d.id];if(!p)return;if(!confirm(`Delete this ${p.sessions}-session package for ${cName(p.clientId)}?\n\nIt will be removed completely, including its price and any forfeited sessions. This can't be undone.`))return;
   await save(async()=>{await store.del('packages',d.id);if(S.prices[d.id])await store.del('pkgPrice',d.id)},'Package deleted',`Deleted a ${p.sessions}-session package for ${cName(p.clientId)} (entered by mistake)`)},
  reopenPkg:async d=>{const p=D.pkgIndex[d.id];await save(()=>store.upd('packages',d.id,{closed:false,forfeit:null,closedAt:null}),'Package reopened',`Reopened a ${p.sessions}-session package for ${cName(p.clientId)}`)},
- delAppt:async d=>{const a=byId(S.appts,d.id);const b=$('[data-act=delAppt]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}
+ delAppt:async d=>{const a=byId(S.appts,d.id);if(!confirm(`Delete ${cName(a.clientId)}'s appointment on ${fDate(a.date)}? This can't be undone.`))return;
   closeDlg();await save(async()=>{if(S.notes[d.id])await store.del('apptNotes',d.id);await store.del('appts',d.id)},'Appointment deleted',`Deleted appointment for ${cName(a.clientId)} on ${fDate(a.date)}`)},
  delClient:async d=>{const c=byId(S.clients,d.id);const b=$('[data-act=delClient]');if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again: delete for good';return}
   S.panel=null;await save(async()=>{await store.del('clients',d.id);for(const e of (c.access||[]))await store.del('clientAccess',e)},'Client deleted',`Deleted client ${c.name}`)},
