@@ -832,7 +832,10 @@ onAuthStateChanged(auth,async u=>{
  if(!u){S.role='signedout';S.email='';render();return}
  S.me=u.uid;S.email=(u.email||'').toLowerCase();
  $('#main').innerHTML='<div class="card"><h2>Loading your data…</h2><p class="muted" id="loadNote">Connecting to the session database.</p></div>';
- if(S.email===ADMIN&&u.emailVerified!==false)S.role='admin';
+ if(S.email===ADMIN&&u.emailVerified!==false){S.role='admin';
+  // Admin in a regular browser tab -> desktop dashboard. The installed app icon stays the app. Add ?app to the link to force the app view.
+  const installed=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  if(!installed&&!new URLSearchParams(location.search).has('app')){location.replace('desk.html');return}}
  else{try{const s=await getDoc(doc(fdb,'staff',S.email));if(s.exists()){S.role='trainer';S.trainerId=s.data().trainerId}
   else{const c=await getDoc(doc(fdb,'clientAccess',S.email));if(c.exists()){S.role='client';S.clientId=c.data().clientId;S.clientName=c.data().name||''}else S.role='none'}}catch{S.role='none'}}
  if(S.role==='none'){S.ready=true;render();return}
