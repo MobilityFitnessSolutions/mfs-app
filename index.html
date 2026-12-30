@@ -284,7 +284,7 @@ const uniq=a=>[...new Set(a.filter(Boolean))];
 const teamOf=c=>uniq([...(c?.team||[]),c?.trainerId]);
 const archived=a=>!!(S.rollup?.before&&a.date<S.rollup.before);
 function myClients(){if(mode()==='admin')return S.clients;const t=myT();return S.clients.filter(c=>teamOf(c).includes(t))}
-function myEvents(){return S.viewAs||S.viewClient?[]:S.events}
+function myEvents(){if(S.viewAs||S.viewClient)return[];if(mode()==='admin'&&S.tf){const t=byId(S.trainers,S.tf);if(!t||(t.email||'').toLowerCase()!==S.email)return[]}return S.events}
 function eventRow(e){return `<button class="appt blk" data-act="evt" data-id="${e.id}"><div class="time">${fTime(e.time)}<small>${E(lenLabel(+e.dur||30))}</small></div><div><div class="who2"><span aria-hidden="true">🔔</span> ${E(e.title)}</div>${e.note?`<div class="meta">${E(e.note)}</div>`:''}<div class="meta">Reminder · only you can see this</div></div></button>`}
 const dayItems=(appts,d)=>[...appts.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myEvents().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
 const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="page"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="page"':''}>Reminder / block</button></div>`;

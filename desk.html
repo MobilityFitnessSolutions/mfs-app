@@ -352,12 +352,14 @@ P.progress=c=>{
 };
 
 /* ---------- schedule ---------- */
+// Personal reminders only show on Everyone or on your own trainer calendar, never on another trainer's.
+const myEv=()=>{if(!S.tf)return S.events;const t=S.trainers.find(x=>x.id===S.tf);return t&&(t.email||'').toLowerCase()===(S.email||'').toLowerCase()?S.events:[]};
 V.schedule=()=>{
  const t=today(),month=S.cal==='month';
  const ev=a=>`<button class="ev ${a.outcome==='completed'?'done':a.outcome?'miss':''}" style="border-left-color:${tColor(a.trainerId)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} · ${E(tName(a.trainerId))}${a.outcome?' · '+OUT[a.outcome][0]:''}"><b>${fTime(a.time)} ${E(cName(a.clientId))}</b>${month?'':`<span class="muted">${E(tName(a.trainerId).split(' ')[0])}${a.outcome?' · '+OUT[a.outcome][0]:''}</span>`}</button>`;
  let ap=S.appts.filter(a=>!a.cancelled);if(S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
  const evb=e=>`<button class="ev blk" data-act="evt" data-id="${e.id}" title="Reminder: ${E(e.title)}"><b>🔔 ${fTime(e.time)} ${E(e.title)}</b>${month?'':`<span class="muted">${E(e.dur||30)} min reminder</span>`}</button>`;
- const items=d=>[...ap.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...S.events.filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
+ const items=d=>[...ap.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myEv().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
  const rnd=i=>i.k==='a'?ev(i.x):evb(i.x);
  const unlogged=S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA);
  let title,body,nav;
