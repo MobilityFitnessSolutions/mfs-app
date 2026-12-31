@@ -114,6 +114,7 @@ main{max-width:1180px;margin:0 auto;padding:24px max(16px,4vw) calc(80px + env(s
 .emptyday{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;font:inherit;color:inherit;min-height:64px}.emptyday:hover,.emptyday:active{border-color:var(--sea)}.emptyday .addtxt{color:var(--blue);font-weight:600;font-size:15px}
 .appt.blk{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);box-shadow:inset 4px 0 0 #8a94a6;padding-left:14px;cursor:pointer;font:inherit;color:inherit}.appt.blk .who{font-weight:600}
 .ev.blk{background:rgba(138,148,166,.18)}
+.appt.blk.paid{box-shadow:inset 4px 0 0 #4DA68D}.ev.paid{background:rgba(77,166,141,.18)}
 .maplink{color:#1f4e9a;text-decoration:none;font-weight:500}.maplink:hover{text-decoration:underline}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle}
 .cal{background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -180,7 +181,7 @@ dialog::backdrop{background:rgba(8,18,30,.55)}
 
 <script type="module">
 import {firebaseConfig} from './firebase-config.js';
-import {calcBalance,remainingIn,travelPay,sessionPay} from './js/balance.js';
+import {calcBalance,remainingIn,travelPay,sessionPay,shiftPay} from './js/balance.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,getDoc,onSnapshot,query,where,orderBy,limit,getDocs,writeBatch,deleteField,runTransaction} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -212,7 +213,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 const S={db:null,user:null,me:null,owner:false,role:null,trainerId:null,viewAs:null,view:'today',
  trainers:[],clients:[],packages:[],appts:[],audit:[],settings:{low:2,inactive:21,pile:2,sign:'Alex'},
  got:{},week:monday(today()),q:'',cf:'active',tf:'',rFrom:addDays(today(),-13),rTo:today(),cred:{},alerts:null,
- apptRaw:[],older:[],noteMap:{},payMap:{},trainersRaw:[],events:[],rollup:{before:'',used:{},last:{}},fresh:{}};
+ apptRaw:[],older:[],noteMap:{},payMap:{},trainersRaw:[],events:[],shifts:[],rollup:{before:'',used:{},last:{}},fresh:{}};
 
 /* ---------- data layer (Firebase) ---------- */
 let subs=[];
@@ -286,9 +287,28 @@ const archived=a=>!!(S.rollup?.before&&a.date<S.rollup.before);
 function myClients(){if(mode()==='admin')return S.clients;const t=myT();return S.clients.filter(c=>teamOf(c).includes(t))}
 function myEvents(){if(S.viewAs||S.viewClient)return[];if(mode()==='admin'&&S.tf){const t=byId(S.trainers,S.tf);if(!t||(t.email||'').toLowerCase()!==S.email)return[]}return S.events}
 function eventRow(e){return `<button class="appt blk" data-act="evt" data-id="${e.id}"><div class="time">${fTime(e.time)}<small>${E(lenLabel(+e.dur||30))}</small></div><div><div class="who2"><span aria-hidden="true">🔔</span> ${E(e.title)}</div>${e.note?`<div class="meta">${E(e.note)}</div>`:''}<div class="meta">Reminder · only you can see this</div></div></button>`}
-const dayItems=(appts,d)=>[...appts.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myEvents().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
-const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="page"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="page"':''}>Reminder / block</button></div>`;
+function myShifts(){if(S.viewClient)return[];if(mode()==='admin')return S.tf?S.shifts.filter(s=>s.trainerId===S.tf):S.shifts;const t=myT();return S.shifts.filter(s=>s.trainerId===t)}
+function shiftRow(s){return `<button class="appt blk paid" data-act="shift" data-id="${s.id}"><div class="time">${fTime(s.time)}<small>${E(lenLabel(+s.dur||60))}</small></div><div><div class="who2"><span aria-hidden="true">💼</span> ${E(s.title)}</div>${s.note?`<div class="meta">${E(s.note)}</div>`:''}<div class="meta">Paid time${mode()==='admin'?' · '+E(tName(s.trainerId)):''}</div></div></button>`}
+const itemRow=i=>i.k==='a'?apptRow(i.x):i.k==='s'?shiftRow(i.x):eventRow(i.x);
+const dayItems=(appts,d)=>[...appts.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myShifts().filter(s=>s.date===d).map(s=>({k:'s',x:s})),...myEvents().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
+const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="page"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="page"':''}>Reminder / block</button>${mode()==='admin'?`<button type="button" data-act="formKind" data-k="shift" data-date="${E(d||'')}" ${k==='shift'?'aria-current="page"':''}>Paid time</button>`:''}</div>`;
 const lenLabel=n=>n<60?n+' min':n%60?Math.floor(n/60)+' hr '+(n%60)+' min':n/60+(n===60?' hr':' hrs');
+const SHIFT_LEN=[30,45,60,90,120,150,180,240,300,360,480];
+function shiftForm(s={},def={}){
+ if(mode()!=='admin'){shiftView(s);return}
+ const tid=s.trainerId||def.trainer||(S.trainers.length===1?S.trainers[0].id:'');
+ open(s.id?'Paid time':'New paid time',`${s.id?'':kindSeg('shift',def.date)}<form id="sF" data-id="${s.id||''}">
+ <div class="field"><label for="st">Trainer</label><select id="st" required><option value="">Choose a trainer</option>${S.trainers.map(t=>`<option value="${t.id}" ${t.id===tid?'selected':''}>${E(t.name)}</option>`).join('')}</select></div>
+ <div class="field"><label for="sn">What it is</label><input id="sn" required maxlength="200" value="${E(s.title)}" placeholder="e.g. Shadowing Alex, Training"></div>
+ <div class="f2"><div class="field"><label for="sd">Date</label><input id="sd" type="date" required value="${s.date||def.date||today()}"></div><div class="field"><label for="sh">Time</label><input id="sh" type="time" step="900" required value="${s.time||'09:00'}"></div></div>
+ <div class="f2"><div class="field"><label for="sl">Length</label><select id="sl">${SHIFT_LEN.map(n=>`<option value="${n}" ${(+s.dur||60)===n?'selected':''}>${lenLabel(n)}</option>`).join('')}</select></div>
+ <div class="field"><label for="sv">Drive time</label><select id="sv">${driveOpts(s.drive)}</select></div></div>
+ <div class="field"><label for="sp">Custom pay ($, optional)</label><input id="sp" type="number" min="0" step="0.01" inputmode="decimal" value="${s.pay!=null?E(s.pay):''}" placeholder="Blank = their regular rate for the time"></div>
+ <div class="field"><label for="so">Notes for the trainer</label><textarea id="so" placeholder="Where to meet, what to bring…">${E(s.note)}</textarea></div>
+ <div class="row"><button class="btn pri" type="submit">${s.id?'Save':'Add paid time'}</button>${s.id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delShift" data-id="${s.id}">Delete</button>`:''}</div>
+ <p class="muted small">Shows on that trainer's calendar. No client and no package. Counts toward their pay once the day arrives: their regular rate scaled by length (a 2-hour block at $50 = $100) unless you enter a custom amount, plus travel if you add drive time. If it doesn't happen, delete it.</p></form>`);
+}
+function shiftView(s){open('Paid time',`<p><b>💼 ${E(s.title)}</b></p><p>${fDate(s.date,{weekday:'long',month:'long',day:'numeric'})} · ${fTime(s.time)} · ${E(lenLabel(+s.dur||60))}</p>${s.note?`<p class="muted">${E(s.note)}</p>`:''}<p class="muted small">Paid time on your schedule, not a client session. If the plan changes, let Alex know.</p>`)}
 function eventForm(e={},def={}){
  open(e.id?'Reminder':'New reminder',`${e.id?'':kindSeg('evt',def.date)}<form id="eF" data-id="${e.id||''}">
  <div class="field"><label for="et">Subject</label><input id="et" required maxlength="200" value="${E(e.title)}" placeholder="e.g. Call with prospect"></div>
@@ -354,7 +374,7 @@ V.today=()=>{
  <div class="row">${m==='admin'?'<button class="btn" data-act="newClient">New client</button><button class="btn pri" data-act="newAppt">New appointment</button>':'<button class="btn" data-act="newAppt">Book a session</button><button class="btn pri" data-act="quickPick">Log a session</button>'}</div></div>`;
  const k=m==='admin'?S.alerts:null;
  const kpis=`<div class="kpis"><div class="kpi"><b>${list.length}</b><span>sessions today</span></div><div class="kpi go"><b>${done}</b><span>logged</span></div><div class="kpi ${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length?'hot':''}"><b>${overdue.length+list.filter(a=>!a.outcome&&isPast(a)).length}</b><span>waiting to be logged</span></div>${k?`<div class="kpi ${k.low.length?'hot':''}"><b>${k.low.length}</b><span>packages running low</span></div>`:''}</div>`;
- const sched=items.length?items.map(i=>i.k==='a'?apptRow(i.x):eventRow(i.x)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
+ const sched=items.length?items.map(i=>itemRow(i)).join(''):`<div class="empty"><h2>Nothing on the books today</h2><p>${m==='admin'?'Add an appointment, or log a session that happened off the schedule from a client’s page.':'Enjoy the open day. New appointments will show up here.'}</p></div>`;
  const od=overdue.length?`<div class="card" style="margin-top:16px"><h2 style="font-size:20px">Still to log from earlier</h2>${overdue.map(a=>apptRow(a,{date:1})).join('')}</div>`:'';
  const side=m==='admin'?`<div class="card"><div class="row"><h2 style="font-size:20px">Needs attention</h2><span class="sp"></span><button class="btn sm ghost" data-act="nav" data-v="alerts">All alerts</button></div>${alertMini()}</div>`:`<div class="card"><h2 style="font-size:20px">My clients</h2><div class="list">${myClients().filter(c=>(c.status||'active')==='active').slice(0,8).map(c=>`<button class="li" data-act="client" data-id="${c.id}"><span>${E(c.name)}</span>${leftTag(c.id)}</button>`).join('')||'<p class="muted">No clients assigned yet.</p>'}</div></div>`;
  return head+kpis+`<div class="grid two"><div><div class="card">${sched}</div>${od}</div><div>${side}</div></div>`;
@@ -375,7 +395,8 @@ V.schedule=()=>{
  const first=n=>{const w=String(n||'').trim().split(/\s+/);return /&| and /i.test(n)&&w.length>2?w.slice(0,-1).join(' '):w[0]||''};
  const st=a=>a.outcome==='completed'?'done':a.outcome==='late'||a.outcome==='noshow'?'miss':'';
  const chipE=e=>`<button class="ev blk" data-act="evt" data-id="${e.id}" title="${E(e.title)} ${fTime(e.time)}"><span class="evt">🔔 ${E(fTime(e.time).replace(':00','').replace(' ',''))}</span> ${E(e.title)}</button>`;
- const chipX=i=>i.k==='a'?chipA(i.x):chipE(i.x);
+ const chipS=x=>`<button class="ev paid" data-act="shift" data-id="${x.id}" title="${E(x.title)} ${fTime(x.time)}"><span class="evt">💼 ${E(fTime(x.time).replace(':00','').replace(' ',''))}</span> ${E(x.title)}</button>`;
+ const chipX=i=>i.k==='a'?chipA(i.x):i.k==='s'?chipS(i.x):chipE(i.x);
  const chipA=a=>`<button class="ev ${st(a)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} ${fTime(a.time)}${multi?' · '+E(tName(a.trainerId)):''}">${multi?`<i style="background:${tc(a.trainerId)}"></i>`:''}<span class="evt">${E(fTime(a.time).replace(':00','').replace(' ',''))}</span> ${E(first(cName(a.clientId)))}</button>`;
  const tabs=`<div class="seg">${[['month','Month'],['week','Week'],['list','List']].map(([k,l])=>`<button data-act="calView" data-v="${k}" ${view===k?'aria-current="page"':''}>${l}</button>`).join('')}</div>`;
  const trainerSel='';
@@ -400,7 +421,7 @@ V.schedule=()=>{
   const ws=S.week,days=[...Array(7)].map((_,i)=>addDays(ws,i));
   title=`${fDate(ws,{month:'long',day:'numeric'})} to ${fDate(days[6],{month:'long',day:'numeric'})}`;
   let ap=myAppts().filter(a=>a.date>=ws&&a.date<=days[6]);if(m==='admin'&&S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
-  body=days.map(d=>{const l=dayItems(ap,d);return `<div class="day ${d===t?'is-today':''}" id="d-${d}"><h3 class="dayh">${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small><button class="btn sm ghost addday" data-act="newAppt" data-date="${d}" aria-label="Add a session on ${fDate(d,{weekday:'long',month:'long',day:'numeric'})}">+ Add</button></h3>${l.length?`<div class="card">${l.map(i=>i.k==='a'?apptRow(i.x):eventRow(i.x)).join('')}</div>`:`<button class="card emptyday" data-act="newAppt" data-date="${d}"><span class="muted">No sessions</span><span class="addtxt">+ Tap to add</span></button>`}</div>`}).join('');
+  body=days.map(d=>{const l=dayItems(ap,d);return `<div class="day ${d===t?'is-today':''}" id="d-${d}"><h3 class="dayh">${fDate(d,{weekday:'long'})} <small>${fDate(d,{month:'short',day:'numeric'})}${d===t?' · today':''}</small><button class="btn sm ghost addday" data-act="newAppt" data-date="${d}" aria-label="Add a session on ${fDate(d,{weekday:'long',month:'long',day:'numeric'})}">+ Add</button></h3>${l.length?`<div class="card">${l.map(i=>itemRow(i)).join('')}</div>`:`<button class="card emptyday" data-act="newAppt" data-date="${d}"><span class="muted">No sessions</span><span class="addtxt">+ Tap to add</span></button>`}</div>`}).join('');
  }
  const head=`<div class="head"><div><h1>${m==='admin'?'Schedule':'My schedule'}</h1><p>${title}</p></div><div class="row">${tabs}${nav}${trainerSel}${newBtn}</div></div>`;
  return head+legend+body;
@@ -433,8 +454,9 @@ V.reports=()=>{
  const f=S.rFrom,t=S.rTo;
  const ap=S.appts.filter(a=>a.date>=f&&a.date<=t&&COUNT.includes(a.outcome));
  const ids=[...new Set([...S.trainers.map(x=>x.id),...ap.map(a=>a.trainerId||'')])];
- const rows=ids.map(id=>{const l=ap.filter(a=>(a.trainerId||'')===id);const tr=byId(S.trainers,id);const hrs=l.reduce((s,a)=>s+(+a.dur||60),0)/60;const paid=tr&&(tr.perSession!=null||tr.lateNoShow!=null);
-  return {n:tr?.name||'Unassigned',c:l.filter(a=>a.outcome==='completed').length,lt:l.filter(a=>a.outcome==='late').length,ns:l.filter(a=>a.outcome==='noshow').length,h:hrs,p:paid?l.reduce((s,a)=>s+sessionPay(a,tr)+travelPay(a.drive),0):null}}).filter(r=>r.c+r.lt+r.ns||S.trainers.find(x=>x.name===r.n));
+ const shR=S.shifts.filter(x=>x.date>=f&&x.date<=t&&x.date<=today());
+ const rows=ids.map(id=>{const l=ap.filter(a=>(a.trainerId||'')===id);const sl=shR.filter(x=>x.trainerId===id);const tr=byId(S.trainers,id);const hrs=(l.reduce((s,a)=>s+(+a.dur||60),0)+sl.reduce((s,x)=>s+(+x.dur||60),0))/60;const paid=tr&&(tr.perSession!=null||tr.lateNoShow!=null||sl.some(x=>x.pay!=null));
+  return {n:tr?.name||'Unassigned',c:l.filter(a=>a.outcome==='completed').length,lt:l.filter(a=>a.outcome==='late').length,ns:l.filter(a=>a.outcome==='noshow').length,h:hrs,p:paid?l.reduce((s,a)=>s+sessionPay(a,tr)+travelPay(a.drive),0)+sl.reduce((s,x)=>s+shiftPay(x,tr)+travelPay(x.drive),0):null,sh:sl.length}}).filter(r=>r.c+r.lt+r.ns+r.sh||S.trainers.find(x=>x.name===r.n));
  const tot=rows.reduce((s,r)=>({c:s.c+r.c,lt:s.lt+r.lt,ns:s.ns+r.ns,h:s.h+r.h,p:s.p+(r.p||0)}),{c:0,lt:0,ns:0,h:0,p:0});
  const money=v=>v==null?'—':'$'+v.toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:2});
  return `<div class="head"><div><h1>Reports</h1><p>Trainer hours for payroll, and exports of everything in the app.</p></div><a class="btn" href="desk.html" target="_blank" rel="noopener">Open desktop dashboard</a></div>
@@ -442,9 +464,9 @@ V.reports=()=>{
  ${S.rollup?.before&&f<S.rollup.before&&!S.older.some(a=>a.date>=f)?`<div class="msg" style="margin-top:12px">This range starts before ${fDate(S.rollup.before)}. Older sessions aren't loaded yet. <button class="btn sm" data-act="older">Load them</button></div>`:''}
  <div class="sec">Trainer hours · ${fDate(f)} to ${fDate(t)}</div>
  <table class="stack"><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late cancel</th><th class="n">No-show</th><th class="n">Hours</th><th class="n">Est. pay</th></tr></thead><tbody>
- ${rows.map(r=>`<tr><td>${E(r.n)}</td><td class="n">${r.c}</td><td class="n">${r.lt}</td><td class="n">${r.ns}</td><td class="n">${r.h.toFixed(2)}</td><td class="n">${money(r.p)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">No logged sessions in this range.</td></tr>'}
+ ${rows.map(r=>`<tr><td>${E(r.n)}${r.sh?`<div class="meta">incl. ${r.sh} paid-time block${r.sh>1?'s':''}</div>`:''}</td><td class="n">${r.c}</td><td class="n">${r.lt}</td><td class="n">${r.ns}</td><td class="n">${r.h.toFixed(2)}</td><td class="n">${money(r.p)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">No logged sessions in this range.</td></tr>'}
  <tr style="font-weight:600"><td>Total</td><td class="n">${tot.c}</td><td class="n">${tot.lt}</td><td class="n">${tot.ns}</td><td class="n">${tot.h.toFixed(2)}</td><td class="n">${money(tot.p)}</td></tr></tbody></table>
- <p class="muted small">Hours count every session that uses a package credit (completed, late cancel, no-show) at its scheduled length. Pay is each trainer's per-session amount plus travel ($10 per started 30 minutes of each logged drive). Full pay, revenue and profit reports are on the desktop dashboard.</p></div>
+ <p class="muted small">Hours count every session that uses a package credit (completed, late cancel, no-show) at its scheduled length. Paid time (training, shadowing) adds its hours and pay once its date arrives. Pay is each trainer's per-session amount plus travel ($10 per started 30 minutes of each logged drive). Full pay, revenue and profit reports are on the desktop dashboard.</p></div>
  <div class="card" style="margin-top:16px"><h2 style="font-size:20px">Export</h2><p class="muted small">Download a spreadsheet file you can open in Google Sheets or Excel. Keep a copy regularly; it's your backup.</p>
  <div class="row"><button class="btn" data-act="export" data-x="sessions">Sessions in this range</button><button class="btn" data-act="export" data-x="allsessions">All sessions</button><button class="btn" data-act="export" data-x="clients">Clients and balances</button><button class="btn" data-act="export" data-x="packages">Packages</button></div></div>`;
 };
@@ -634,7 +656,9 @@ const A={
  reopenPkg:async d=>{const p=byId(S.packages,d.id);if(await save(()=>store.upd('packages',d.id,{closed:false,forfeit:null,closedAt:null}),'Package reopened',`Reopened a ${p.sessions}-session package for ${cName(p.clientId)}`))clientSheet(p.clientId)},
  older:async d=>{const b=$('[data-act=older]');if(b){b.disabled=true;b.textContent='Loading…'}const n=await loadOlder(d.c?{clientId:d.c}:{from:S.rFrom}).catch(()=>-1);toast(n<0?"Couldn't load older history. Check your connection.":n?`Loaded ${n} older sessions`:'No older sessions');if(d.c)clientSheet(d.c)},
  newAppt:d=>apptForm({},d.c,{date:d.date,trainer:mode()==='admin'?S.tf:''}),
- formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||d.date||'';d.k==='evt'?eventForm({},{date}):apptForm({},null,{date,trainer:mode()==='admin'?S.tf:''})},
+ formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||$('#sd')?.value||d.date||'';d.k==='evt'?eventForm({},{date}):d.k==='shift'?shiftForm({},{date,trainer:S.tf}):apptForm({},null,{date,trainer:mode()==='admin'?S.tf:''})},
+ shift:d=>{const x=byId(S.shifts,d.id);if(x)shiftForm(x)},
+ delShift:async d=>{const b=$('[data-act=delShift]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}const x=byId(S.shifts,d.id);close();if(await save(()=>store.del('shifts',d.id),'Paid time deleted')&&x)log(`Deleted paid time for ${tName(x.trainerId)}: ${x.title}, ${fDate(x.date)}`)},
  evt:d=>{const e=byId(S.events,d.id);if(e)eventForm(e)},
  delEvt:async d=>{const b=$('[data-act=delEvt]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete';return}close();await save(()=>store.del('events',d.id),'Reminder deleted')},
  bookNext:d=>bookNext(d.id),
@@ -681,6 +705,9 @@ document.addEventListener('submit',async e=>{
  try{await onSubmit(f)}finally{delete f.dataset.busy;btns.forEach(b=>b.disabled=false)}
 });
 async function onSubmit(f){const v=id=>$('#'+id)?.value?.trim()??'';
+ if(f.id==='sF'){const d={trainerId:v('st'),title:v('sn'),date:v('sd'),time:v('sh'),dur:+v('sl')||60,drive:v('sv')===''?null:+v('sv'),pay:v('sp')===''?null:Math.max(0,+v('sp')),note:v('so')};
+  if(!d.trainerId){toast('Choose a trainer.');return}if(!d.title||!d.date||!d.time)return;if(d.pay!=null&&isNaN(d.pay)){toast('Custom pay should be a number.');return}
+  if(await save(()=>f.dataset.id?store.upd('shifts',f.dataset.id,d):store.add('shifts',d),f.dataset.id?'Paid time saved':'Paid time added')){log(`${f.dataset.id?'Updated':'Added'} paid time for ${tName(d.trainerId)}: ${d.title}, ${fDate(d.date)} ${fTime(d.time)}`);close()}return}
  if(f.id==='eF'){const d={title:v('et'),date:v('ed'),time:v('eh'),dur:+v('el')||30,note:v('en'),owner:S.me};if(!d.title||!d.date||!d.time)return;
   if(await save(()=>f.dataset.id?store.upd('events',f.dataset.id,d):store.add('events',d),f.dataset.id?'Reminder saved':'Reminder added'))close();return}
  if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
@@ -739,7 +766,7 @@ async function doExport(x){
 
 /* ---------- boot ---------- */
 let timer;
-function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];housekept=false;Object.assign(S,{trainers:[],trainersRaw:[],payMap:{},clients:[],packages:[],appts:[],apptRaw:[],older:[],noteMap:{},rollup:{before:'',used:{},last:{}},fresh:{},audit:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',dismissed:{},liveKeys:new Set(),hiddenAlerts:0,viewAs:null,viewClient:null,view:'today',month:null,cal:(()=>{try{return localStorage.getItem('mfsCal')||'month'}catch{return 'month'}})()})}
+function reset(){subs.forEach(u=>{try{u()}catch{}});subs=[];housekept=false;Object.assign(S,{trainers:[],trainersRaw:[],payMap:{},clients:[],packages:[],appts:[],apptRaw:[],older:[],noteMap:{},rollup:{before:'',used:{},last:{}},fresh:{},audit:[],shifts:[],got:{},ready:false,role:null,trainerId:null,clientId:null,clientName:'',pubNames:{},namesKey:'',dismissed:{},liveKeys:new Set(),hiddenAlerts:0,viewAs:null,viewClient:null,view:'today',month:null,cal:(()=>{try{return localStorage.getItem('mfsCal')||'month'}catch{return 'month'}})()})}
 function start(){
  timer=setTimeout(()=>{const n=$('#loadNote');if(n)n.textContent="Still connecting. Check your connection; anything you've already loaded still works."},10000);
  const admin=S.role==='admin';
@@ -762,6 +789,7 @@ function start(){
  if(admin)store.sub('audit',d=>{S.audit=d;done('audit')},[orderBy('ts','desc'),limit(300)]);
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
  store.sub('events',d=>{S.events=d;render()},[where('owner','==',S.me)]);
+ store.sub('shifts',d=>{S.shifts=d;render()},admin?null:[where('trainerId','==',S.trainerId)]);
 }
 function mergeAppts(){const seen=new Set(),out=[];for(const a of [...S.apptRaw,...S.older]){if(seen.has(a.id))continue;seen.add(a.id);const n=S.noteMap[a.id];out.push(n?{...a,note:n.note??a.note??'',prog:n.prog??a.prog??null}:a)}S.appts=out}
 function mergeTrainers(){S.trainers=S.trainersRaw.map(t=>{const p=S.payMap[t.id];return p?{...t,pay:p.pay,perSession:p.perSession,lateNoShow:p.lateNoShow}:t}).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}

@@ -71,3 +71,9 @@ export const sessionPay = (a, t) => {
   else if (a.outcome === 'late' || a.outcome === 'noshow') base = +(t.lateNoShow ?? 0) || 0;
   return Math.round(base * lengthFactor(a) * 100) / 100;
 };
+// Paid non-client time (training, shadowing). A custom amount wins; otherwise the trainer's
+// regular per-60-minute rate, scaled by length. Counts once its date has arrived.
+export const shiftPay = (s, t) => {
+  if (s && s.pay != null && s.pay !== '' && !isNaN(+s.pay)) return Math.round(+s.pay * 100) / 100;
+  return sessionPay({ dur: s?.dur, outcome: 'completed' }, t);
+};

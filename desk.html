@@ -83,6 +83,7 @@ tr.tot td{font-weight:600;border-top:2px solid var(--line)}
 .mc .btn.madd{margin-left:auto;min-height:30px;min-width:30px;padding:0 8px;font-size:20px;font-weight:600;line-height:1;color:var(--blue);opacity:.55;transition:opacity .15s}.mc:hover .btn.madd,.mc .btn.madd:focus{opacity:1;background:var(--soft)}
 .mc .ev{padding:3px 6px;font-size:12.5px}.mc .ev b{font-weight:600;white-space:normal;overflow-wrap:anywhere}
 .ev.blk{border-left-color:#8a94a6;background:rgba(138,148,166,.16)}
+.ev.paid{background:rgba(77,166,141,.16)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:#fff;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog::backdrop{background:rgba(10,20,30,.45)}
@@ -117,7 +118,7 @@ input.inl{min-height:30px;padding:3px 6px;width:80px;text-align:right}
 
 <script type="module">
 import {firebaseConfig} from './firebase-config.js';
-import {calcBalance,allocate,rateOf,travelPay,sessionPay,COUNT} from './js/balance.js';
+import {calcBalance,allocate,rateOf,travelPay,sessionPay,shiftPay,COUNT} from './js/balance.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,updateDoc,deleteDoc,onSnapshot,query,where,getDocs,writeBatch} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -151,7 +152,7 @@ const sortA=(a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.tim
 const COLORS=['#1f4e9a','#0f8a7e','#b5651d','#7a3fa0','#c0392b','#2c7a2c'];
 
 /* ---------- state ---------- */
-const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},rates:{},events:[],appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
+const S={view:'overview',raw:{},trainers:[],clients:[],packages:[],prices:{},rates:{},events:[],shifts:[],appts:[],notes:{},pay:{},settings:{low:2,inactive:21,pile:2,sign:'Alex'},
  got:{},ready:false,panel:null,ptab:'profile',q:'',cf:'active',tf:'',sort:{k:'name',d:1},week:monday(today()),month:monthStart(today()),cal:(()=>{try{return localStorage.getItem('mfsDeskCal')||'month'}catch{return 'month'}})(),
  range:{k:'month',from:monthStart(today()),to:monthEnd(today())},payRange:{k:'2w',from:addDays(monday(today()),-7),to:addDays(monday(today()),6)},open:{}};
 let D=null; // derived data
@@ -208,6 +209,7 @@ function derive(){
  for(const p of S.packages){const pp=pkgIndex[p.id]||p;if(pp.price!=null)cash.push({date:p.date||'',clientId:p.clientId,amount:+pp.price,pkgId:p.id})}
  for(const a of S.appts){if(!COUNT.includes(a.outcome))continue;const pid=pkgOf[a.id],p=pid?pkgIndex[pid]:null,r=rateOf(p),t=byId(S.trainers,a.trainerId);
   led.push({kind:'session',date:a.date,clientId:a.clientId,trainerId:a.trainerId||'',appt:a,pkgId:pid,rev:r,pay:sessionPay(a,t),travel:travelPay(a.drive),unpriced:r==null})}
+ for(const s of S.shifts){if(!s.date||s.date>today())continue;const t=byId(S.trainers,s.trainerId);led.push({kind:'shift',date:s.date,clientId:'',trainerId:s.trainerId||'',shift:s,rev:0,pay:shiftPay(s,t),travel:travelPay(s.drive),unpriced:false})}
  for(const p of Object.values(pkgIndex)){if(p.closed&&+p.forfeit>0){const r=rateOf(p);led.push({kind:'forfeit',date:p.closedAt||p.date,clientId:p.clientId,trainerId:'',rev:r==null?null:r*p.forfeit,pay:0,travel:0,unpriced:r==null,n:+p.forfeit})}}
  const owed=c=>{let s=0,unk=0;for(const p of (bal[c]?.pk||[])){if(p.closed||p.left<=0)continue;const r=rateOf(p);if(r==null)unk+=p.left;else s+=p.left*r}return{s,unk}};
  const lastRate=c=>{if(cRate(c)!=null)return cRate(c);const pk=(pkByC[c]||[]).filter(p=>rateOf(p)!=null).sort((a,b)=>(b.date||'').localeCompare(a.date||''));return pk.length?rateOf(pk[0]):null};
@@ -359,8 +361,9 @@ V.schedule=()=>{
  const ev=a=>`<button class="ev ${a.outcome==='completed'?'done':a.outcome?'miss':''}" style="border-left-color:${tColor(a.trainerId)}" data-act="appt" data-id="${a.id}" title="${E(cName(a.clientId))} · ${E(tName(a.trainerId))}${a.outcome?' · '+OUT[a.outcome][0]:''}"><b>${fTime(a.time)} ${E(cName(a.clientId))}</b>${month?'':`<span class="muted">${E(tName(a.trainerId).split(' ')[0])}${a.outcome?' · '+OUT[a.outcome][0]:''}</span>`}</button>`;
  let ap=S.appts.filter(a=>!a.cancelled);if(S.tf)ap=ap.filter(a=>a.trainerId===S.tf);
  const evb=e=>`<button class="ev blk" data-act="evt" data-id="${e.id}" title="Reminder: ${E(e.title)}"><b>🔔 ${fTime(e.time)} ${E(e.title)}</b>${month?'':`<span class="muted">${E(e.dur||30)} min reminder</span>`}</button>`;
- const items=d=>[...ap.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...myEv().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
- const rnd=i=>i.k==='a'?ev(i.x):evb(i.x);
+ const items=d=>[...ap.filter(a=>a.date===d).map(a=>({k:'a',x:a})),...(S.tf?S.shifts.filter(x=>x.trainerId===S.tf):S.shifts).filter(x=>x.date===d).map(x=>({k:'s',x})),...myEv().filter(e=>e.date===d).map(e=>({k:'e',x:e}))].sort((p,q)=>(p.x.time||'').localeCompare(q.x.time||''));
+ const evs=x=>`<button class="ev paid" style="border-left-color:${tColor(x.trainerId)}" data-act="shift" data-id="${x.id}" title="Paid time: ${E(x.title)} · ${E(tName(x.trainerId))}"><b>💼 ${fTime(x.time)} ${E(x.title)}</b>${month?`<span class="muted">${E(tName(x.trainerId).split(/\s+/)[0])}</span>`:`<span class="muted">${E(tName(x.trainerId))} · paid time · ${E(lenLabel(+x.dur||60))}</span>`}</button>`;
+ const rnd=i=>i.k==='a'?ev(i.x):i.k==='s'?evs(i.x):evb(i.x);
  const unlogged=S.appts.filter(a=>!a.outcome&&!a.cancelled&&isPast(a)).sort(sortA);
  let title,body,nav;
  if(month){
@@ -392,14 +395,14 @@ V.money=()=>{
  const months=[];for(let k=R.from.slice(0,7);k<=R.to.slice(0,7);k=monthStart(k+'-01',1).slice(0,7))months.push(k);
  const mRows=months.map(k=>{const r=sum(rows.filter(x=>x.date.slice(0,7)===k));return{k,...r,cash:cashR.filter(x=>x.date.slice(0,7)===k).reduce((s,x)=>s+x.amount,0)}});
  const byC=S.clients.map(c=>{const r=sum(rows.filter(x=>x.clientId===c.id));return{c,...r,cash:cashR.filter(x=>x.clientId===c.id).reduce((s,x)=>s+x.amount,0),owed:D.owed(c.id).s}}).filter(x=>x.n||x.cash||x.rev||x.owed).sort((a,b)=>b.rev-a.rev);
- const byT=uniq([...S.trainers.map(t=>t.id),...rows.map(x=>x.trainerId)]).map(id=>({id,...sum(rows.filter(x=>x.kind==='session'&&x.trainerId===id))})).filter(x=>x.n);
+ const byT=uniq([...S.trainers.map(t=>t.id),...rows.map(x=>x.trainerId)]).map(id=>({id,...sum(rows.filter(x=>x.kind!=='forfeit'&&x.trainerId===id))})).filter(x=>x.n||x.pay||x.travel);
  const prof=r=>r.rev-r.pay-r.travel;
  S._money={mRows,byC,byT};
  return `<div class="head"><div><h1>Money</h1><p>Revenue is earned when a session is used (completed, late cancel or no-show) at that package's rate. Cash is counted when a package is bought.</p></div>${rangeBar(R,'m',RANGES)}</div>
  ${tot.unp?`<div class="msg warn" style="margin-bottom:14px">${tot.unp} session${tot.unp>1?'s':''} in this range came from packages without a price, so they show $0. Set each client's rate per session in the Clients table.</div>`:''}
  <div class="kpis"><div class="kpi"><span>Revenue earned</span><b>${money(tot.rev)}</b><small>${tot.n} sessions${forf?` · incl. ${money(forf)} forfeited`:''}</small></div>
   <div class="kpi"><span>Cash collected</span><b>${money(cashT)}</b><small>${cashR.length} package${cashR.length===1?'':'s'} sold</small></div>
-  <div class="kpi"><span>Trainer pay</span><b>${money(tot.pay)}</b><small>Per-session pay</small></div>
+  <div class="kpi"><span>Trainer pay</span><b>${money(tot.pay)}</b><small>Sessions + paid time</small></div>
   <div class="kpi"><span>Travel pay</span><b>${money(tot.travel)}</b><small>$10 per started 30 min per drive</small></div>
   <div class="kpi"><span>Profit</span><b>${money(prof(tot))}</b><small>Earned − pay − travel</small></div>
   <div class="kpi"><span>Prepaid owed (today)</span><b>${money(owed)}</b><small>${owedUnk?owedUnk+' unpriced sessions not counted':'Unused sessions × rate'}</small></div></div>
@@ -418,19 +421,20 @@ V.money=()=>{
 /* ---------- trainer pay ---------- */
 V.pay=()=>{
  const R=S.payRange;
- const rows=D.led.filter(x=>x.kind==='session'&&inR(x.date,R));
+ const rows=D.led.filter(x=>(x.kind==='session'||x.kind==='shift')&&inR(x.date,R));
  const ids=uniq([...S.trainers.map(t=>t.id),...rows.map(x=>x.trainerId)]);
- const per=ids.map(id=>{const l=rows.filter(x=>x.trainerId===id).sort((a,b)=>sortA(a.appt,b.appt));const t=byId(S.trainers,id);
-  return{id,t,l,c:l.filter(x=>x.appt.outcome==='completed').length,ln:l.filter(x=>x.appt.outcome!=='completed').length,pay:l.reduce((s,x)=>s+x.pay,0),drives:l.filter(x=>+x.appt.drive>0).length,mins:l.reduce((s,x)=>s+(+x.appt.drive||0),0),travel:l.reduce((s,x)=>s+x.travel,0),missing:l.filter(x=>x.appt.drive==null).length}}).filter(x=>x.l.length||x.t);
+ const src=x=>x.appt||x.shift;
+ const per=ids.map(id=>{const l=rows.filter(x=>x.trainerId===id).sort((a,b)=>sortA(src(a),src(b)));const t=byId(S.trainers,id);const se=l.filter(x=>x.appt),sh=l.filter(x=>x.shift);
+  return{id,t,l,c:se.filter(x=>x.appt.outcome==='completed').length,ln:se.filter(x=>x.appt.outcome!=='completed').length,shN:sh.length,shH:sh.reduce((s,x)=>s+(+x.shift.dur||60),0)/60,shPay:sh.reduce((s,x)=>s+x.pay,0),pay:l.reduce((s,x)=>s+x.pay,0),drives:l.filter(x=>+src(x).drive>0).length,mins:l.reduce((s,x)=>s+(+src(x).drive||0),0),travel:l.reduce((s,x)=>s+x.travel,0),missing:se.filter(x=>x.appt.drive==null).length}}).filter(x=>x.l.length||x.t);
  S._pay=per;
- return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay (scaled by length: a 30-minute session pays half) plus travel: $10 per half hour of each drive. Drive time is logged in half hours ($10 each) by the trainer; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
+ return `<div class="head"><div><h1>Trainer pay</h1><p>Per-session pay (scaled by length: a 30-minute session pays half), paid time such as training or shadowing (their rate for the time, or a custom amount, once the day arrives), plus travel: $10 per half hour of each drive. Drive time is logged in half hours ($10 each) by the trainer; you can fill in or fix any below.</p></div>${rangeBar(R,'p',PAYR)}</div>
  <div class="card" style="margin-bottom:16px"><div class="row"><h2>${fDate(R.from)} – ${fDate(R.to)}</h2><span class="sp"></span><button class="btn sm" data-act="export" data-x="pay">Export CSV</button></div>
- <div class="scroll"><table><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late / no-show</th><th class="n">Session pay</th><th class="n">Drives</th><th class="n">Drive time</th><th class="n">Travel pay</th><th class="n">Total</th></tr></thead><tbody>
- ${per.map(r=>`<tr><td><span class="dot" style="background:${tColor(r.id)}"></span>${E(r.t?.name||'Unassigned')}${r.t&&r.t.perSession==null?' <span class="chip warn">No rate set</span>':''}${r.missing?` <span class="chip warn">${r.missing} without drive time</span>`:''}</td><td class="n">${r.c}</td><td class="n">${r.ln}</td><td class="n">${money2(r.pay)}</td><td class="n">${r.drives}</td><td class="n">${r.mins?Math.round(r.mins/6)/10+' hrs':'—'}</td><td class="n">${money2(r.travel)}</td><td class="n"><b>${money2(r.pay+r.travel)}</b></td></tr>`).join('')}
+ <div class="scroll"><table><thead><tr><th>Trainer</th><th class="n">Completed</th><th class="n">Late / no-show</th><th class="n">Paid time</th><th class="n">Session + paid-time pay</th><th class="n">Drives</th><th class="n">Drive time</th><th class="n">Travel pay</th><th class="n">Total</th></tr></thead><tbody>
+ ${per.map(r=>`<tr><td><span class="dot" style="background:${tColor(r.id)}"></span>${E(r.t?.name||'Unassigned')}${r.t&&r.t.perSession==null?' <span class="chip warn">No rate set</span>':''}${r.missing?` <span class="chip warn">${r.missing} without drive time</span>`:''}</td><td class="n">${r.c}</td><td class="n">${r.ln}</td><td class="n">${r.shN?`${Math.round(r.shH*100)/100} hrs`:'—'}</td><td class="n">${money2(r.pay)}</td><td class="n">${r.drives}</td><td class="n">${r.mins?Math.round(r.mins/6)/10+' hrs':'—'}</td><td class="n">${money2(r.travel)}</td><td class="n"><b>${money2(r.pay+r.travel)}</b></td></tr>`).join('')}
  </tbody></table></div></div>
- ${per.filter(r=>r.l.length).map(r=>`<details class="card" style="margin-bottom:12px" ${S.open['pay-'+r.id]?'open':''} data-open="pay-${r.id}"><summary><b>${E(r.t?.name||'Unassigned')}</b> <span class="muted">· ${r.l.length} sessions · ${money2(r.pay+r.travel)}</span></summary>
+ ${per.filter(r=>r.l.length).map(r=>`<details class="card" style="margin-bottom:12px" ${S.open['pay-'+r.id]?'open':''} data-open="pay-${r.id}"><summary><b>${E(r.t?.name||'Unassigned')}</b> <span class="muted">· ${r.l.length-r.shN} sessions${r.shN?` + ${r.shN} paid time`:''} · ${money2(r.pay+r.travel)}</span></summary>
   <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Date</th><th>Client</th><th>Result</th><th class="n">Pay</th><th class="n">Drive</th><th class="n">Travel</th></tr></thead><tbody>
-  ${r.l.map(x=>`<tr><td>${fDate(x.date,{weekday:'short',month:'short',day:'numeric'})} ${fTime(x.appt.time)}</td><td>${E(cName(x.clientId))}</td><td>${chip(x.appt)}</td><td class="n">${money2(x.pay)}</td><td class="n"><select class="inl" style="width:auto" data-drive="${x.appt.id}" aria-label="Drive time">${driveOpts(x.appt.drive)}</select></td><td class="n">${money2(x.travel)}</td></tr>`).join('')}
+  ${r.l.map(x=>x.shift?`<tr class="click" data-act="shift" data-id="${x.shift.id}"><td>${fDate(x.date,{weekday:'short',month:'short',day:'numeric'})} ${fTime(x.shift.time)}</td><td>💼 ${E(x.shift.title)}</td><td><span class="chip neutral">Paid time · ${E(lenLabel(+x.shift.dur||60))}</span>${x.shift.pay!=null?' <span class="chip neutral">Custom pay</span>':''}</td><td class="n">${money2(x.pay)}</td><td class="n">${x.shift.drive?E(x.shift.drive)+' min':'—'}</td><td class="n">${money2(x.travel)}</td></tr>`:`<tr><td>${fDate(x.date,{weekday:'short',month:'short',day:'numeric'})} ${fTime(x.appt.time)}</td><td>${E(cName(x.clientId))}</td><td>${chip(x.appt)}</td><td class="n">${money2(x.pay)}</td><td class="n"><select class="inl" style="width:auto" data-drive="${x.appt.id}" aria-label="Drive time">${driveOpts(x.appt.drive)}</select></td><td class="n">${money2(x.travel)}</td></tr>`).join('')}
   </tbody></table></div></details>`).join('')}`;
 };
 
@@ -448,7 +452,7 @@ V.settings=()=>{const st=S.settings;return `<div class="head"><div><h1>Settings<
 const dlg=$('#dlg');
 function openDlg(t,html){$('#dlgT').textContent=t;$('#dlgB').innerHTML=html;if(!dlg.open)dlg.showModal()}
 const closeDlg=()=>{if(dlg.open)dlg.close()};
-const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="true"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="true"':''}>Reminder / block</button></div>`;
+const kindSeg=(k,d)=>`<div class="seg" style="margin-bottom:14px"><button type="button" data-act="formKind" data-k="appt" data-date="${E(d||'')}" ${k==='appt'?'aria-current="true"':''}>Client session</button><button type="button" data-act="formKind" data-k="evt" data-date="${E(d||'')}" ${k==='evt'?'aria-current="true"':''}>Reminder / block</button><button type="button" data-act="formKind" data-k="shift" data-date="${E(d||'')}" ${k==='shift'?'aria-current="true"':''}>Paid time</button></div>`;
 const lenLabel=n=>n<60?n+' min':n%60?Math.floor(n/60)+' hr '+(n%60)+' min':n/60+(n===60?' hr':' hrs');
 function eventDlg(id,def={}){const e=id?S.events.find(x=>x.id===id)||{}:{};
  openDlg(id?'Reminder':'New reminder',`${id?'':kindSeg('evt',def.date)}<form id="eF" data-id="${id||''}"><div class="field"><label for="et">Subject</label><input id="et" required maxlength="200" value="${E(e.title)}" placeholder="e.g. Call with prospect"></div>
@@ -456,6 +460,16 @@ function eventDlg(id,def={}){const e=id?S.events.find(x=>x.id===id)||{}:{};
  <div class="field"><label for="en">Notes</label><textarea id="en" placeholder="Phone number, what to cover…">${E(e.note)}</textarea></div>
  <div class="row"><button class="btn pri" type="submit">${id?'Save':'Add reminder'}</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delEvt" data-id="${id}">Delete</button>`:''}</div>
  <p class="small muted">Only you can see your reminders. They don't involve a client and don't count toward sessions, pay or revenue.</p></form>`)}
+const SHIFT_LEN=[30,45,60,90,120,150,180,240,300,360,480];
+function shiftDlg(id,def={}){const s=id?S.shifts.find(x=>x.id===id)||{}:{};const tid=s.trainerId||def.trainer||S.tf||(S.trainers.length===1?S.trainers[0].id:'');
+ openDlg(id?'Paid time':'New paid time',`${id?'':kindSeg('shift',def.date)}<form id="sF" data-id="${id||''}">
+ <div class="f2"><div class="field"><label for="st">Trainer</label><select id="st" required><option value="">Choose a trainer</option>${S.trainers.map(t=>`<option value="${t.id}" ${t.id===tid?'selected':''}>${E(t.name)}</option>`).join('')}</select></div>
+ <div class="field"><label for="sn">What it is</label><input id="sn" required maxlength="200" value="${E(s.title)}" placeholder="e.g. Shadowing Alex, Training"></div></div>
+ <div class="f3"><div class="field"><label for="sd">Date</label><input id="sd" type="date" required value="${s.date||def.date||today()}"></div><div class="field"><label for="sh">Time</label><input id="sh" type="time" step="900" required value="${s.time||'09:00'}"></div><div class="field"><label for="sl">Length</label><select id="sl">${SHIFT_LEN.map(n=>`<option value="${n}" ${(+s.dur||60)===n?'selected':''}>${lenLabel(n)}</option>`).join('')}</select></div></div>
+ <div class="f2"><div class="field"><label for="sv">Drive time</label><select id="sv">${driveOpts(s.drive)}</select></div><div class="field"><label for="sp">Custom pay ($, optional)</label><input id="sp" type="number" min="0" step="0.01" value="${s.pay!=null?E(s.pay):''}" placeholder="Blank = their regular rate"></div></div>
+ <div class="field"><label for="so">Notes for the trainer</label><textarea id="so" placeholder="Where to meet, what to bring…">${E(s.note)}</textarea></div>
+ <div class="row"><button class="btn pri" type="submit">${id?'Save':'Add paid time'}</button>${id?`<span class="sp"></span><button class="btn ghost danger" type="button" data-act="delShift" data-id="${id}">Delete</button>`:''}</div>
+ <p class="small muted">Shows on that trainer's calendar. No client and no package. Counts toward their pay once the day arrives: their regular rate scaled by length (2 hours at $50 = $100) unless you enter a custom amount, plus travel if you add drive time. If it doesn't happen, delete it.</p></form>`)}
 function apptDlg(id,def={}){
  const a=id?byId(S.appts,id):{};const n=id?S.notes[id]||{}:{};const c=byId(S.clients,a.clientId||def.c);
  openDlg(id?'Appointment':'New appointment',`${id?'':kindSeg('appt',def.date)}<form id="aF" data-id="${id||''}">
@@ -483,7 +497,7 @@ function doExport(x){const R=S.range,P2=S.payRange,stamp=today();
  if(x==='mMonth')csv(`mfs-money-by-month-${R.from}-to-${R.to}`,[['Month','Sessions','Earned','Cash collected','Trainer pay','Travel','Profit']].concat(S._money.mRows.map(r=>[r.k,r.n,r2(r.rev),r2(r.cash),r2(r.pay),r2(r.travel),r2(r.rev-r.pay-r.travel)])));
  if(x==='mClient')csv(`mfs-money-by-client-${R.from}-to-${R.to}`,[['Client','Sessions','Earned','Cash','Profit','Owed now']].concat(S._money.byC.map(r=>[r.c.name,r.n,r2(r.rev),r2(r.cash),r2(r.rev-r.pay-r.travel),r2(r.owed)])));
  if(x==='mTrainer')csv(`mfs-money-by-trainer-${R.from}-to-${R.to}`,[['Trainer','Sessions','Earned','Pay','Travel','Profit']].concat(S._money.byT.map(r=>[tName(r.id),r.n,r2(r.rev),r2(r.pay),r2(r.travel),r2(r.rev-r.pay-r.travel)])));
- if(x==='pay')csv(`mfs-trainer-pay-${P2.from}-to-${P2.to}`,[['Trainer','Date','Time','Client','Result','Session pay','Drive minutes','Travel pay','Total']].concat(S._pay.flatMap(r=>r.l.map(z=>[r.t?.name||'Unassigned',z.date,z.appt.time,cName(z.clientId),OUT[z.appt.outcome]?.[0]||'',r2(z.pay),z.appt.drive??'',r2(z.travel),r2(z.pay+z.travel)]))));
+ if(x==='pay')csv(`mfs-trainer-pay-${P2.from}-to-${P2.to}`,[['Trainer','Date','Time','Client','Result','Session pay','Drive minutes','Travel pay','Total']].concat(S._pay.flatMap(r=>r.l.map(z=>z.shift?[r.t?.name||'Unassigned',z.date,z.shift.time,'Paid time: '+z.shift.title,'Paid time ('+(+z.shift.dur||60)+' min)',r2(z.pay),z.shift.drive??'',r2(z.travel),r2(z.pay+z.travel)]:[r.t?.name||'Unassigned',z.date,z.appt.time,cName(z.clientId),OUT[z.appt.outcome]?.[0]||'',r2(z.pay),z.appt.drive??'',r2(z.travel),r2(z.pay+z.travel)]))));
 }
 
 /* ---------- actions ---------- */
@@ -501,7 +515,9 @@ const A={
  newAppt:d=>apptDlg(null,{c:d.c,date:d.date}),
  appt:d=>apptDlg(d.id),
  evt:d=>eventDlg(d.id),
- formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||d.date||'';d.k==='evt'?eventDlg(null,{date}):apptDlg(null,{date})},
+ shift:d=>shiftDlg(d.id),
+ delShift:async d=>{const b=$('[data-act=delShift]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}const x=S.shifts.find(y=>y.id===d.id);closeDlg();if(await save(()=>store.del('shifts',d.id),'Paid time deleted')&&x)log(`Deleted paid time for ${tName(x.trainerId)}: ${x.title}, ${fDate(x.date)}`)},
+ formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||$('#sd')?.value||d.date||'';d.k==='evt'?eventDlg(null,{date}):d.k==='shift'?shiftDlg(null,{date}):apptDlg(null,{date})},
  delEvt:async d=>{const b=$('[data-act=delEvt]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}closeDlg();await save(()=>store.del('events',d.id),'Reminder deleted')},
  trainer:d=>trainerDlg(d.id),
  dclose:()=>closeDlg(),
@@ -543,6 +559,9 @@ document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(f.dataset.busy)return;f.dataset.busy='1';const btns=[...f.querySelectorAll('button[type=submit]')];btns.forEach(b=>b.disabled=true);
  try{await onSubmit(f)}finally{delete f.dataset.busy;btns.forEach(b=>b.disabled=false)}});
 async function onSubmit(f){const v=id=>f.querySelector('#'+id)?.value?.trim()??'';
+ if(f.id==='sF'){const d={trainerId:v('st'),title:v('sn'),date:v('sd'),time:v('sh'),dur:+v('sl')||60,drive:v('sv')===''?null:+v('sv'),pay:v('sp')===''?null:Math.max(0,+v('sp')),note:v('so')};
+  if(!d.trainerId){toast('Choose a trainer.');return}if(!d.title||!d.date||!d.time)return;if(d.pay!=null&&isNaN(d.pay)){toast('Custom pay should be a number.');return}
+  if(await save(()=>f.dataset.id?store.upd('shifts',f.dataset.id,d):store.add('shifts',d),f.dataset.id?'Paid time saved':'Paid time added')){log(`${f.dataset.id?'Updated':'Added'} paid time for ${tName(d.trainerId)}: ${d.title}, ${fDate(d.date)} ${fTime(d.time)}`);closeDlg()}return}
  if(f.id==='eF'){const d={title:v('et'),date:v('ed'),time:v('eh'),dur:+v('el')||30,note:v('en'),owner:S.uid};if(!d.title||!d.date||!d.time)return;
   if(await save(()=>f.dataset.id?store.upd('events',f.dataset.id,d):store.add('events',d),f.dataset.id?'Reminder saved':'Reminder added'))closeDlg();return}
  if(f.id==='cF'){const d={name:v('cn'),phone:v('cp'),email:v('ce'),address:v('ca'),trainerId:v('ct'),status:v('cs'),goals:v('cg'),health:v('ch'),notes:v('co')};if(!d.name)return;
@@ -592,6 +611,7 @@ function start(){
  store.sub('clientRate',d=>{S.rates=Object.fromEntries(d.map(x=>[x.id,x.rate]));done('rates')});
  store.sub('appts',d=>{S.appts=d;done('appts')});
  store.sub('apptNotes',d=>{S.notes=Object.fromEntries(d.map(x=>[x.id,x]));done('notes')});
+ store.sub('shifts',d=>{S.shifts=d;if(S.ready)render()});
  store.subDoc('settings/main',d=>{if(d)S.settings={...S.settings,...d};done('settings')});
  const r=collection(fdb,'events');subs.push(onSnapshot(query(r,where('owner','==',S.uid)),s=>{S.events=s.docs.map(d=>({id:d.id,...d.data()}));if(S.ready)render()},()=>{}));
 }

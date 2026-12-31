@@ -61,7 +61,7 @@ test('couples share one package balance', () => {
   assert.equal(b.left, 18);
 });
 
-import { allocate, rateOf, travelPay, sessionPay } from '../js/balance.js';
+import { allocate, rateOf, travelPay, sessionPay, shiftPay } from '../js/balance.js';
 test('allocation follows FIFO and marks overflow', () => {
   const pk = [{ id: 'a', sessions: 2, date: '2026-01-01', price: 200 }, { id: 'b', sessions: 2, date: '2026-02-01', price: 300 }];
   const ap = ['01', '02', '03', '04', '05'].map((d, i) => ({ id: 'x' + i, date: '2026-03-' + d, time: '09:00', outcome: 'completed' }));
@@ -94,4 +94,15 @@ test('trainer pay scales with session length (rates are per 60 minutes)', () => 
   assert.equal(sessionPay({ outcome: 'completed', dur: 90 }, t), 75);
   assert.equal(sessionPay({ outcome: 'completed' }, t), 50);
   assert.equal(sessionPay({ outcome: 'noshow', dur: 30 }, t), 10);
+});
+
+test('paid time: regular rate by length, or a custom amount', () => {
+  const t = { perSession: 50, lateNoShow: 20 };
+  assert.equal(shiftPay({ dur: 60 }, t), 50);
+  assert.equal(shiftPay({ dur: 120 }, t), 100);
+  assert.equal(shiftPay({ dur: 30 }, t), 25);
+  assert.equal(shiftPay({ dur: 120, pay: 75 }, t), 75);
+  assert.equal(shiftPay({ dur: 60, pay: 0 }, t), 0);
+  assert.equal(shiftPay({ dur: 60, pay: null }, t), 50);
+  assert.equal(shiftPay({ dur: 60 }, null), 0);
 });

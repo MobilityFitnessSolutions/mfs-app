@@ -148,3 +148,19 @@ test('reminders are private to their owner', async () => {
   await assertFails(setDoc(doc(as(CLIENT), 'events', 'e3'), { ...ev, owner: CLIENT }));
   await assertSucceeds(deleteDoc(doc(as(JOHNNY), 'events', 'e1')));
 });
+test('paid time: admin manages, trainer reads only their own', async () => {
+  const sh = { trainerId: 'tJ', title: 'Shadowing Alex', date: '2027-01-07', time: '09:00', dur: 120, pay: null, drive: null, note: '' };
+  await assertSucceeds(setDoc(doc(as(ADMIN), 'shifts', 's1'), sh));
+  await assertSucceeds(setDoc(doc(as(ADMIN), 'shifts', 's2'), { ...sh, trainerId: 'tS', pay: 80 }));
+  await assertSucceeds(getDoc(doc(as(JOHNNY), 'shifts', 's1')));
+  await assertSucceeds(getDocs(query(collection(as(JOHNNY), 'shifts'), where('trainerId', '==', 'tJ'))));
+  await assertFails(getDoc(doc(as(JOHNNY), 'shifts', 's2')));
+  await assertFails(getDocs(collection(as(JOHNNY), 'shifts')));
+  await assertFails(getDoc(doc(as(CLIENT), 'shifts', 's1')));
+  await assertFails(updateDoc(doc(as(JOHNNY), 'shifts', 's1'), { pay: 500 }));
+  await assertFails(setDoc(doc(as(JOHNNY), 'shifts', 's3'), sh));
+  await assertFails(deleteDoc(doc(as(JOHNNY), 'shifts', 's1')));
+  await assertFails(setDoc(doc(as(ADMIN), 'shifts', 's4'), { ...sh, pay: -5 }));
+  await assertFails(setDoc(doc(as(ADMIN), 'shifts', 's5'), { ...sh, title: '' }));
+  await assertSucceeds(deleteDoc(doc(as(ADMIN), 'shifts', 's1')));
+});

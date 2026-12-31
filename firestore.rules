@@ -96,6 +96,19 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/appts/$(id)).data.trainerId == myTid());
     }
     // Personal reminders / blocked time: private to the person who made them.
+    // Paid non-client time (training, shadowing). Admin manages; a trainer only reads their own.
+    match /shifts/{d} {
+      allow read: if isAdmin() || (isTrainer() && resource.data.trainerId == myTid());
+      allow create, update: if isAdmin()
+        && request.resource.data.trainerId is string && request.resource.data.trainerId.size() > 0
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time is string && request.resource.data.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && request.resource.data.dur is number && request.resource.data.dur >= 15 && request.resource.data.dur <= 600
+        && (request.resource.data.get('pay', null) == null || (request.resource.data.pay is number && request.resource.data.pay >= 0 && request.resource.data.pay <= 5000))
+        && (request.resource.data.get('drive', null) == null || (request.resource.data.drive is number && request.resource.data.drive >= 0 && request.resource.data.drive <= 600));
+      allow delete: if isAdmin();
+    }
     match /events/{d} {
       allow read, update, delete: if signedIn() && resource.data.owner == request.auth.uid
         && (request.method == 'delete' || request.method == 'get' || request.method == 'list' || request.resource.data.owner == request.auth.uid);
