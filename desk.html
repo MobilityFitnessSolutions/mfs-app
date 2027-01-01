@@ -101,6 +101,7 @@ dialog::backdrop{background:rgba(10,20,30,.45)}
 details summary{cursor:pointer}
 input.inl{min-height:30px;padding:3px 6px;width:80px;text-align:right}
 @media(max-width:1100px){#app{background:linear-gradient(to right,var(--band) 200px,transparent 200px)}#app.with-panel{grid-template-columns:200px minmax(0,1fr)}.panel{position:fixed;right:0;top:0;width:min(520px,100vw);z-index:20;box-shadow:-10px 0 30px rgba(0,0,0,.2)}#app{grid-template-columns:200px minmax(0,1fr)}.g3,.g2{grid-template-columns:1fr}}
+.bars .m.on small{font-weight:700;color:var(--ink)}.bars .m.on .pair{outline:2px solid var(--band);outline-offset:2px;border-radius:4px}
 </style>
 </head>
 <body>
@@ -240,7 +241,7 @@ const V={};
 
 /* ---------- overview ---------- */
 V.overview=()=>{
- const t=today(),m0=monthStart(t),m1=monthEnd(t),p0=monthStart(t,-1),p1=monthEnd(p0);
+ const t=today(),off=Math.min(0,S.ovM||0),m0=monthStart(t,off),m1=monthEnd(m0),p0=monthStart(t,off-1),p1=monthEnd(p0),isNow=off===0,mName=fDate(m0,{month:'long',year:'numeric'}),lbl=isNow?'this month':'in '+fDate(m0,{month:'long'});
  const cur=sum(D.led.filter(x=>inR(x.date,{from:m0,to:m1}))),prev=sum(D.led.filter(x=>inR(x.date,{from:p0,to:p1})));
  const cashM=D.cash.filter(x=>inR(x.date,{from:m0,to:m1})).reduce((s,x)=>s+x.amount,0);
  const act=S.clients.filter(c=>(c.status||'active')==='active');
@@ -255,19 +256,20 @@ V.overview=()=>{
  const earnedBy=k=>D.led.filter(x=>x.date?.slice(0,7)===k).reduce((s,x)=>s+(x.rev||0),0);
  const cashBy=k=>D.cash.filter(x=>x.date?.slice(0,7)===k).reduce((s,x)=>s+x.amount,0);
  const ser=months.map(k=>({k,e:earnedBy(k),c:cashBy(k)}));const mx=Math.max(1,...ser.map(x=>Math.max(x.e,x.c)));
- const delta=(a,b)=>b?`${a>=b?'▲':'▼'} ${Math.abs(Math.round((a-b)/b*100))}% vs last month`:'';
+ const delta=(a,b)=>b?`${a>=b?'▲':'▼'} ${Math.abs(Math.round((a-b)/b*100))}% vs ${isNow?'last month':mLabel(p0.slice(0,7)).split(' ')[0]}`:'';
  return `<div class="head"><div><h1>Overview</h1><p>${fDate(t,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</p></div><div class="row"><button class="btn" data-act="newClient">Add client</button><button class="btn pri" data-act="newAppt">New appointment</button></div></div>
+ <div class="row" style="margin-bottom:10px"><div class="seg"><button type="button" data-act="ovM" data-d="-1" aria-label="Previous month">‹ Prev</button><button type="button" aria-current="true" style="min-width:150px">${E(mName)}</button><button type="button" data-act="ovM" data-d="1" ${isNow?'disabled':''} aria-label="Next month">Next ›</button></div>${isNow?'':'<button class="btn sm ghost" data-act="ovM" data-d="0">Back to this month</button>'}</div>
  <div class="kpis">
-  <div class="kpi"><span>Active clients</span><b>${act.length}</b><small>${S.clients.length} total</small></div>
-  <div class="kpi"><span>Sessions this month</span><b>${cur.n}</b><small>${delta(cur.n,prev.n)||'&nbsp;'}</small></div>
-  <div class="kpi"><span>Revenue earned this month</span><b>${money(cur.rev)}</b><small>${delta(cur.rev,prev.rev)||'Sessions delivered × rate'}</small></div>
-  <div class="kpi"><span>Cash collected this month</span><b>${money(cashM)}</b><small>Package sales</small></div>
-  <div class="kpi"><span>Prepaid sessions owed</span><b>${money(owed)}</b><small>${owedUnk?owedUnk+' unpriced sessions not counted':'Service still to deliver'}</small></div>
-  <div class="kpi"><span>Profit this month</span><b>${money(cur.rev-cur.pay-cur.travel)}</b><small>After trainer pay and travel</small></div>
+  <div class="kpi"><span>Active clients${isNow?'':' (today)'}</span><b>${act.length}</b><small>${S.clients.length} total</small></div>
+  <div class="kpi"><span>Sessions ${lbl}</span><b>${cur.n}</b><small>${delta(cur.n,prev.n)||'&nbsp;'}</small></div>
+  <div class="kpi"><span>Revenue earned ${lbl}</span><b>${money(cur.rev)}</b><small>${delta(cur.rev,prev.rev)||'Sessions delivered × rate'}</small></div>
+  <div class="kpi"><span>Cash collected ${lbl}</span><b>${money(cashM)}</b><small>Package sales</small></div>
+  <div class="kpi"><span>Prepaid sessions owed${isNow?'':' (today)'}</span><b>${money(owed)}</b><small>${owedUnk?owedUnk+' unpriced sessions not counted':'Service still to deliver'}</small></div>
+  <div class="kpi"><span>Profit ${lbl}</span><b>${money(cur.rev-cur.pay-cur.travel)}</b><small>After trainer pay and travel</small></div>
  </div>
  <div class="grid g2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
   <div class="card"><div class="row"><h2>Last 12 months</h2><span class="sp"></span><div class="legend"><span><i style="background:var(--band)"></i>Earned</span><span><i style="background:var(--sea)"></i>Cash collected</span></div></div>
-   <div class="bars" role="img" aria-label="Earned revenue and cash collected by month">${ser.map(x=>`<div class="m" title="${mLabel(x.k)}: earned ${money(x.e)}, cash ${money(x.c)}"><div class="pair"><i style="height:${x.e/mx*100}%;background:var(--band)"></i><i style="height:${x.c/mx*100}%;background:var(--sea)"></i></div><small>${mLabel(x.k).split(' ')[0]}</small></div>`).join('')}</div></div>
+   <div class="bars" role="img" aria-label="Earned revenue and cash collected by month">${ser.map((x,i)=>`<div class="m${i-11===off?' on':''}" data-act="ovM" data-set="${i-11}" style="cursor:pointer" title="${mLabel(x.k)}: earned ${money(x.e)}, cash ${money(x.c)}"><div class="pair"><i style="height:${x.e/mx*100}%;background:var(--band)"></i><i style="height:${x.c/mx*100}%;background:var(--sea)"></i></div><small>${mLabel(x.k).split(' ')[0]}</small></div>`).join('')}</div></div>
   <div class="card"><h2>Needs attention</h2><div class="list" style="margin-top:8px">
    ${noRate.length?`<div class="it"><span class="chip warn">Rates</span><span>${noRate.length} client${noRate.length>1?'s need':' needs'} a rate per session</span><span class="sp"></span><button class="btn sm" data-act="nav" data-v="clients">Set rates</button></div>`:''}
    ${unlogged.length?`<div class="it"><span class="chip bad">Unlogged</span><span>${unlogged.length} past session${unlogged.length>1?'s':''}</span><span class="sp"></span><button class="btn sm" data-act="nav" data-v="schedule">Review</button></div>`:''}
@@ -515,6 +517,7 @@ const A={
  newAppt:d=>apptDlg(null,{c:d.c,date:d.date}),
  appt:d=>apptDlg(d.id),
  evt:d=>eventDlg(d.id),
+ ovM:d=>{S.ovM=d.set!=null?+d.set:d.d==='0'?0:Math.min(0,(S.ovM||0)+(+d.d));render()},
  shift:d=>shiftDlg(d.id),
  delShift:async d=>{const b=$('[data-act=delShift]');if(b&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Click again to delete';return}const x=S.shifts.find(y=>y.id===d.id);closeDlg();if(await save(()=>store.del('shifts',d.id),'Paid time deleted')&&x)log(`Deleted paid time for ${tName(x.trainerId)}: ${x.title}, ${fDate(x.date)}`)},
  formKind:d=>{const date=$('#ad')?.value||$('#ed')?.value||$('#sd')?.value||d.date||'';d.k==='evt'?eventDlg(null,{date}):d.k==='shift'?shiftDlg(null,{date}):apptDlg(null,{date})},
